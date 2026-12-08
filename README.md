@@ -1,8 +1,9 @@
 <div align="center">
 
-# AirGuard — STM32 & ESP32 Real-Time Air Quality Monitoring & Control System
+# Smart Indoor Air Quality Monitoring & Alert System
 
-**Hệ thống IoT Giám sát & Cảnh báo Chất lượng Không khí Thời gian thực (STM32F103 · ESP32 · MQTT · Electron)**
+**Hệ thống Đo & Giám sát Chất lượng Không khí Trong nhà Thông minh**  
+*STM32F103C8T6 · ESP32 · Cloud MQTT · Web Serial · Electron Desktop*
 
 [![MCU](https://img.shields.io/badge/MCU-STM32F103C8T6-03234B?style=flat-square&logo=stmicroelectronics&logoColor=white)](stm32_cubeide/)
 [![Gateway](https://img.shields.io/badge/IoT_Gateway-ESP32_WiFi%2FMQTT-E7352C?style=flat-square&logo=espressif&logoColor=white)](esp32_wifi_mqtt/)
@@ -10,7 +11,7 @@
 [![Desktop](https://img.shields.io/badge/Desktop-Electron_Windows_App-47848F?style=flat-square&logo=electron&logoColor=white)](electron/)
 [![License](https://img.shields.io/badge/License-MIT-10B981?style=flat-square)](LICENSE)
 
-*An end-to-end Embedded & IoT system combining bare-metal/HAL C sensor acquisition on **STM32F103**, a non-blocking **ESP32** WiFi/MQTT gateway with local failsafe relay-buzzer alarm, and a real-time 4-quadrant **Web & Electron Desktop** monitoring dashboard.*
+*An end-to-end Embedded & IoT **Indoor Air Quality Monitoring System** (UI codename: **AirGuard**) combining bare-metal/HAL C sensor acquisition on **STM32F103**, a non-blocking **ESP32** WiFi/MQTT gateway with local failsafe relay-buzzer alarm, and a real-time 4-quadrant **Web & Electron Desktop** monitoring dashboard.*
 
 </div>
 
@@ -168,7 +169,7 @@ All three layers (**STM32 OLED**, **ESP32 Hardware Buzzer**, and **Web/Desktop D
 ## Repository Structure
 
 ```text
-airguard-stm32-esp32-iot/
+indoor-air-quality-monitoring-system/
 ├── stm32_cubeide/                  # Production STM32F103 HAL C firmware (STM32CubeIDE)
 │   ├── Core/Inc/airguard.h         # Hardware pinout & threshold definitions
 │   ├── Core/Src/airguard.c         # DHT11, MQ-135 auto-R0, Soft-I2C OLED, UART1 IT
@@ -220,9 +221,9 @@ airguard-stm32-esp32-iot/
 
 ---
 
-## Tóm tắt Đồ án (Tiếng Việt)
+## Tóm tắt Đồ án — Hệ thống Đo Chất lượng Không khí Trong nhà (Tiếng Việt)
 
-**AirGuard** là đồ án hệ thống nhúng & IoT hoàn chỉnh giúp **đo đạc, hiển thị tại chỗ, cảnh báo còi phần cứng và giám sát/điều khiển từ xa qua Internet** 4 thông số môi trường: **Nhiệt độ, Độ ẩm, Nồng độ CO₂ và Khí Gas/VOC**.
+**Hệ thống Đo & Giám sát Chất lượng Không khí Trong nhà Thông minh** *(giao diện **AirGuard**)* là đồ án hệ thống nhúng & IoT hoàn chỉnh giúp **đo đạc, hiển thị tại chỗ, cảnh báo còi phần cứng và giám sát/điều khiển từ xa qua Internet** 4 thông số môi trường trong nhà: **Nhiệt độ, Độ ẩm, Nồng độ CO₂ và Khí Gas/VOC**.
 
 - **Khối thu thập & hiển thị tại chỗ (`STM32F103C8T6`):** Lập trình bằng C chuẩn HAL trên STM32CubeIDE; tự viết driver đọc **DHT11** bằng Timer `TIM2` (1 µs), đọc **MQ-135** qua `ADC1` có tự động làm nóng & hiệu chuẩn mốc không khí sạch `R0` trong 15 giây đầu, điều khiển **OLED 0.96" (`PB6/PB7`)** qua Soft-I2C tự đảo chiều chân và tự phục hồi khi sụt áp, truyền JSON `115200 bps` sang ESP32 và nhận ngắt UART điều khiển LED `PC13`.
 - **Khối cầu nối IoT & còi cảnh báo (`ESP32`):** Kết nối WiFi/MQTT (`broker.emqx.io`) hoàn toàn bất đồng bộ (mất WiFi vẫn đọc STM32 và báo còi bình thường), điều khiển **Module Relay 5V (kích mức cao `H`) + còi SFM-27** ở `GPIO25` theo 3 cấp độ An toàn / Cảnh báo / Nguy hiểm.
