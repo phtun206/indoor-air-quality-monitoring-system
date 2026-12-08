@@ -1,0 +1,43 @@
+{
+  "name": "airguard-monitor",
+  "version": "1.0.0",
+  "description": "AirGuard — Ứng dụng Giám Sát Nhiệt Độ, Độ Ẩm, CO2 & Khí Gas (STM32 & ESP32)",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win portable"
+  },
+  "build": {
+    "appId": "com.airguard.stm32esp32.monitor",
+    "productName": "AirGuard Monitor",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "index.html",
+      "styles.css",
+      "app.js",
+      "vendor/**/*",
+      "assets/**/*",
+      "electron/**/*"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "AirGuard-Monitor.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0"
+  }
+}

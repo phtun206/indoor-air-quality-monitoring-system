@@ -1,0 +1,28 @@
+# Dependencies & Electron build outputs
+node_modules/
+dist/
+*.log
+npm-debug.log*
+
+# Local WiFi / MQTT credentials (never commit real passwords)
+esp32_wifi_mqtt/secrets.h
+
+# STM32 / Embedded build artifacts
+*.elf
+*.bin
+*.hex
+*.map
+*.o
+*.d
+*.su
+Debug/
+Release/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.bak

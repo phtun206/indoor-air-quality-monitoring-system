@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Giám Sát Môi Trường 4 Ô — STM32 &amp; ESP32</title>
+  <link rel="icon" type="image/png" href="assets/icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Top Slim Header Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <span class="brand-title">AirGuard <span>STM32 · ESP32</span></span>
+        <span class="brand-sub" id="lastUpdateText">Chờ dữ liệu từ ESP32 (WiFi / MQTT hoặc COM)</span>
+      </div>
+    </div>
+
+    <div class="connection-pill" id="connectionPill" data-state="disconnected">
+      <span class="pulse-dot"></span>
+      <span id="connectionLabel">Chưa kết nối</span>
+    </div>
+
+    <div class="topbar-actions">
+      <button id="btnMqtt" class="btn btn-wifi" type="button" title="Kết nối ESP32 từ xa qua Internet (WiFi / 4G MQTT)">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/>
+        </svg>
+        <span id="btnMqttText">WiFi / MQTT</span>
+      </button>
+
+      <button id="btnConnect" class="btn btn-ghost" type="button" title="Kết nối trực tiếp ESP32 qua cáp USB (Web Serial COM)">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>
+        </svg>
+        <span id="btnConnectText">Cổng COM</span>
+      </button>
+
+      <button id="btnRelay" class="btn btn-ghost" type="button" disabled title="Gửi lệnh bật/tắt LED PC13 hoặc Relay xuống STM32">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/>
+        </svg>
+        <span id="btnRelayText">Điều khiển: TẮT</span>
+      </button>
+
+      <button id="btnDemo" class="btn btn-demo" type="button" title="Bật mô phỏng số đo để xem biểu cảm chibi và cảnh báo">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="5 3 19 12 5 21 5 3"/>
+        </svg>
+        <span id="btnDemoText">Mô phỏng</span>
+      </button>
+
+      <button id="btnSound" class="btn btn-icon-only" type="button" title="Bật / Tắt âm thanh cảnh báo" aria-label="Âm thanh cảnh báo" data-muted="false">
+        <svg class="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+        </svg>
+        <svg class="icon-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>
+        </svg>
+      </button>
+
+      <button id="btnDrawer" class="btn btn-icon-only" type="button" title="Mở Nhật ký, Cài đặt ngưỡng &amp; Hướng dẫn ESP32" aria-label="Nhật ký và Cài đặt">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main 4-Quadrant Fullscreen Grid -->
+  <main class="quad-grid" id="quadGrid">
+
+    <!-- QUADRANT 1: NHIỆT ĐỘ -->
+    <section class="quad-card theme-temp" id="card-temp" data-level="idle">
+      <div class="card-glow" aria-hidden="true"></div>
+      <div class="quad-info">
+        <div class="quad-head">
+          <div class="title-group">
+            <div class="metric-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/>
+              </svg>
+            </div>
+            <div>
+              <h2>Nhiệt độ</h2>
+              <span class="sensor-tag">Cảm biến DHT11</span>
+            </div>
+          </div>
+          <div class="alert-badge" id="badge-temp">
+            <span class="badge-dot"></span>
+            <span class="badge-text">Đang chờ</span>
+          </div>
+        </div>
+
+        <div class="reading-block">
+          <div class="reading-value-row">
+            <span class="reading-num" id="val-temp">--</span>
+            <span class="reading-unit">°C</span>
+          </div>
+          <p class="reading-advice" id="advice-temp">Kết nối ESP32 hoặc bật Mô phỏng để xem chỉ số nhiệt độ.</p>
+        </div>
+
+        <div class="meter-section">
+          <div class="meter-track">
+            <div class="meter-zones" id="zones-temp"></div>
+            <div class="meter-thumb" id="thumb-temp" style="left: 0%"></div>
+          </div>
+          <div class="meter-scale" id="scale-temp">
+            <span>0°C</span>
+            <span>An toàn 18–37°C</span>
+            <span>43°C</span>
+            <span>50°C</span>
+          </div>
+        </div>
+
+        <div class="spark-row">
+          <svg class="sparkline" id="spark-temp" viewBox="0 0 240 44" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="grad-temp" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#fb923c" stop-opacity="0.4"/>
+                <stop offset="100%" stop-color="#fb923c" stop-opacity="0.0"/>
+              </linearGradient>
+            </defs>
+            <path class="spark-area" fill="url(#grad-temp)" d=""></path>
+            <path class="spark-line" fill="none" stroke="#fb923c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d=""></path>
+          </svg>
+          <div class="minmax-meta">
+            <span>Thấp: <strong id="min-temp">--</strong></span>
+            <span>Cao: <strong id="max-temp">--</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="quad-mascot">
+        <div class="mascot-aura" aria-hidden="true"></div>
+        <div class="speech-bubble" id="speech-temp">Xin chào! Mình là Bé Nhiệt Độ!</div>
+        <div class="chibi-stage" data-metric="temp" title="Nhấn vào Bé Nhiệt Độ">
+          <img class="chibi-img chibi-normal" src="assets/chibi/temp-normal.png" alt="Chibi Nhiệt độ trạng thái an toàn" />
+          <img class="chibi-img chibi-alert" src="assets/chibi/temp-alert.png" alt="Chibi Nhiệt độ trạng thái cảnh báo" />
+          <div class="fx-layer" aria-hidden="true">
+            <span class="fx-particle p1"></span>
+            <span class="fx-particle p2"></span>
+            <span class="fx-particle p3"></span>
+          </div>
+        </div>
+        <div class="mascot-shadow" aria-hidden="true"></div>
+      </div>
+    </section>
+
+    <!-- QUADRANT 2: ĐỘ ẨM -->
+    <section class="quad-card theme-hum" id="card-hum" data-level="idle">
+      <div class="card-glow" aria-hidden="true"></div>
+      <div class="quad-info">
+        <div class="quad-head">
+          <div class="title-group">
+            <div class="metric-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
+              </svg>
+            </div>
+            <div>
+              <h2>Độ ẩm</h2>
+              <span class="sensor-tag">Cảm biến DHT11</span>
+            </div>
+          </div>
+          <div class="alert-badge" id="badge-hum">
+            <span class="badge-dot"></span>
+            <span class="badge-text">Đang chờ</span>
+          </div>
+        </div>
+
+        <div class="reading-block">
+          <div class="reading-value-row">
+            <span class="reading-num" id="val-hum">--</span>
+            <span class="reading-unit">%</span>
+          </div>
+          <p class="reading-advice" id="advice-hum">Kết nối ESP32 hoặc bật Mô phỏng để xem chỉ số độ ẩm.</p>
+        </div>
+
+        <div class="meter-section">
+          <div class="meter-track">
+            <div class="meter-zones" id="zones-hum"></div>
+            <div class="meter-thumb" id="thumb-hum" style="left: 0%"></div>
+          </div>
+          <div class="meter-scale" id="scale-hum">
+            <span>0%</span>
+            <span>Lý tưởng 40–70%</span>
+            <span>85%</span>
+            <span>100%</span>
+          </div>
+        </div>
+
+        <div class="spark-row">
+          <svg class="sparkline" id="spark-hum" viewBox="0 0 240 44" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="grad-hum" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.4"/>
+                <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.0"/>
+              </linearGradient>
+            </defs>
+            <path class="spark-area" fill="url(#grad-hum)" d=""></path>
+            <path class="spark-line" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d=""></path>
+          </svg>
+          <div class="minmax-meta">
+            <span>Thấp: <strong id="min-hum">--</strong></span>
+            <span>Cao: <strong id="max-hum">--</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="quad-mascot">
+        <div class="mascot-aura" aria-hidden="true"></div>
+        <div class="speech-bubble" id="speech-hum">Chào bạn! Mình là Bé Giọt Nước!</div>
+        <div class="chibi-stage" data-metric="hum" title="Nhấn vào Bé Độ Ẩm">
+          <img class="chibi-img chibi-normal" src="assets/chibi/hum-normal.png" alt="Chibi Độ ẩm trạng thái an toàn" />
+          <img class="chibi-img chibi-alert" src="assets/chibi/hum-alert.png" alt="Chibi Độ ẩm trạng thái cảnh báo" />
+          <div class="fx-layer" aria-hidden="true">
+            <span class="fx-particle p1"></span>
+            <span class="fx-particle p2"></span>
+            <span class="fx-particle p3"></span>
+          </div>
+        </div>
+        <div class="mascot-shadow" aria-hidden="true"></div>
+      </div>
+    </section>
+
+    <!-- QUADRANT 3: CO2 -->
+    <section class="quad-card theme-co2" id="card-co2" data-level="idle">
+      <div class="card-glow" aria-hidden="true"></div>
+      <div class="quad-info">
+        <div class="quad-head">
+          <div class="title-group">
+            <div class="metric-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/>
+              </svg>
+            </div>
+            <div>
+              <h2>Nồng độ CO₂</h2>
+              <span class="sensor-tag">Cảm biến MQ-135</span>
+            </div>
+          </div>
+          <div class="alert-badge" id="badge-co2">
+            <span class="badge-dot"></span>
+            <span class="badge-text">Đang chờ</span>
+          </div>
+        </div>
+
+        <div class="reading-block">
+          <div class="reading-value-row">
+            <span class="reading-num" id="val-co2">--</span>
+            <span class="reading-unit">ppm</span>
+          </div>
+          <p class="reading-advice" id="advice-co2">Kết nối ESP32 hoặc bật Mô phỏng để theo dõi nồng độ CO₂.</p>
+        </div>
+
+        <div class="meter-section">
+          <div class="meter-track">
+            <div class="meter-zones" id="zones-co2"></div>
+            <div class="meter-thumb" id="thumb-co2" style="left: 0%"></div>
+          </div>
+          <div class="meter-scale" id="scale-co2">
+            <span>350</span>
+            <span>Tốt &lt;800</span>
+            <span>1200</span>
+            <span>2500 ppm</span>
+          </div>
+        </div>
+
+        <div class="spark-row">
+          <svg class="sparkline" id="spark-co2" viewBox="0 0 240 44" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="grad-co2" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#34d399" stop-opacity="0.4"/>
+                <stop offset="100%" stop-color="#34d399" stop-opacity="0.0"/>
+              </linearGradient>
+            </defs>
+            <path class="spark-area" fill="url(#grad-co2)" d=""></path>
+            <path class="spark-line" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d=""></path>
+          </svg>
+          <div class="minmax-meta">
+            <span>Thấp: <strong id="min-co2">--</strong></span>
+            <span>Cao: <strong id="max-co2">--</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="quad-mascot">
+        <div class="mascot-aura" aria-hidden="true"></div>
+        <div class="speech-bubble" id="speech-co2">Không khí sạch sẽ là niềm vui của mình!</div>
+        <div class="chibi-stage" data-metric="co2" title="Nhấn vào Bé Không Khí">
+          <img class="chibi-img chibi-normal" src="assets/chibi/co2-normal.png" alt="Chibi CO2 trạng thái an toàn" />
+          <img class="chibi-img chibi-alert" src="assets/chibi/co2-alert.png" alt="Chibi CO2 trạng thái cảnh báo" />
+          <div class="fx-layer" aria-hidden="true">
+            <span class="fx-particle p1"></span>
+            <span class="fx-particle p2"></span>
+            <span class="fx-particle p3"></span>
+          </div>
+        </div>
+        <div class="mascot-shadow" aria-hidden="true"></div>
+      </div>
+    </section>
+
+    <!-- QUADRANT 4: KHÍ GAS -->
+    <section class="quad-card theme-gas" id="card-gas" data-level="idle">
+      <div class="card-glow" aria-hidden="true"></div>
+      <div class="quad-info">
+        <div class="quad-head">
+          <div class="title-group">
+            <div class="metric-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>
+              </svg>
+            </div>
+            <div>
+              <h2>Khí Gas</h2>
+              <span class="sensor-tag">Cảm biến Khí dễ cháy</span>
+            </div>
+          </div>
+          <div class="alert-badge" id="badge-gas">
+            <span class="badge-dot"></span>
+            <span class="badge-text">Đang chờ</span>
+          </div>
+        </div>
+
+        <div class="reading-block">
+          <div class="reading-value-row">
+            <span class="reading-num" id="val-gas">--</span>
+            <span class="reading-unit">ppm</span>
+          </div>
+          <p class="reading-advice" id="advice-gas">Kết nối ESP32 hoặc bật Mô phỏng để giám sát rò rỉ khí gas.</p>
+        </div>
+
+        <div class="meter-section">
+          <div class="meter-track">
+            <div class="meter-zones" id="zones-gas"></div>
+            <div class="meter-thumb" id="thumb-gas" style="left: 0%"></div>
+          </div>
+          <div class="meter-scale" id="scale-gas">
+            <span>0</span>
+            <span>An toàn &lt;300</span>
+            <span>700</span>
+            <span>1500 ppm</span>
+          </div>
+        </div>
+
+        <div class="spark-row">
+          <svg class="sparkline" id="spark-gas" viewBox="0 0 240 44" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="grad-gas" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#a78bfa" stop-opacity="0.4"/>
+                <stop offset="100%" stop-color="#a78bfa" stop-opacity="0.0"/>
+              </linearGradient>
+            </defs>
+            <path class="spark-area" fill="url(#grad-gas)" d=""></path>
+            <path class="spark-line" fill="none" stroke="#a78bfa" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d=""></path>
+          </svg>
+          <div class="minmax-meta">
+            <span>Thấp: <strong id="min-gas">--</strong></span>
+            <span>Cao: <strong id="max-gas">--</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="quad-mascot">
+        <div class="mascot-aura" aria-hidden="true"></div>
+        <div class="speech-bubble" id="speech-gas">Đội trưởng Khí Gas sẵn sàng canh gác!</div>
+        <div class="chibi-stage" data-metric="gas" title="Nhấn vào Bé Khí Gas">
+          <img class="chibi-img chibi-normal" src="assets/chibi/gas-normal.png" alt="Chibi Khí Gas trạng thái an toàn" />
+          <img class="chibi-img chibi-alert" src="assets/chibi/gas-alert.png" alt="Chibi Khí Gas trạng thái nguy hiểm" />
+          <div class="fx-layer" aria-hidden="true">
+            <span class="fx-particle p1"></span>
+            <span class="fx-particle p2"></span>
+            <span class="fx-particle p3"></span>
+          </div>
+        </div>
+        <div class="mascot-shadow" aria-hidden="true"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Floating Demo Control Pill (visible only when Demo Mode is active) -->
+  <aside class="demo-bar" id="demoBar" hidden>
+    <div class="demo-bar-header">
+      <span class="demo-title">Bảng test nhanh (Mô phỏng)</span>
+      <div class="demo-presets">
+        <button class="chip chip-safe" data-preset="safe" type="button">An toàn</button>
+        <button class="chip chip-warn" data-preset="warn" type="button">Cảnh báo</button>
+        <button class="chip chip-danger" data-preset="danger" type="button">Nguy hiểm</button>
+        <button class="chip chip-mix" data-preset="mix" type="button">Hỗn hợp</button>
+        <button class="chip chip-auto active" id="btnDemoAuto" type="button">Tự biến thiên</button>
+      </div>
+      <button class="demo-close" id="btnDemoClose" type="button" title="Tắt mô phỏng">✕</button>
+    </div>
+    <div class="demo-sliders">
+      <label>
+        <span>Nhiệt độ: <strong id="simLblTemp">27.5°C</strong></span>
+        <input id="simTemp" type="range" min="10" max="48" step="0.5" value="27.5" />
+      </label>
+      <label>
+        <span>Độ ẩm: <strong id="simLblHum">58%</strong></span>
+        <input id="simHum" type="range" min="15" max="98" step="1" value="58" />
+      </label>
+      <label>
+        <span>CO₂: <strong id="simLblCo2">520 ppm</strong></span>
+        <input id="simCo2" type="range" min="350" max="2400" step="10" value="520" />
+      </label>
+      <label>
+        <span>Khí Gas: <strong id="simLblGas">110 ppm</strong></span>
+        <input id="simGas" type="range" min="0" max="1400" step="10" value="110" />
+      </label>
+    </div>
+  </aside>
+
+  <!-- Slide-over Drawer: Serial / MQTT Log, Protocol & Threshold Settings -->
+  <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <div class="drawer-head">
+      <h3>Nhật ký dữ liệu &amp; Cài đặt</h3>
+      <button class="btn btn-icon-only" id="btnDrawerClose" type="button" aria-label="Đóng">✕</button>
+    </div>
+
+    <div class="drawer-tabs">
+      <button class="tab-btn active" data-tab="serial" type="button">Nhật ký</button>
+      <button class="tab-btn" data-tab="thresholds" type="button">Ngưỡng cảnh báo</button>
+      <button class="tab-btn" data-tab="protocol" type="button">Kết nối ESP32</button>
+    </div>
+
+    <!-- Tab 1: Live Log & Manual Command -->
+    <div class="drawer-panel active" id="tab-serial">
+      <div class="serial-actions">
+        <label class="baud-inline" title="Tốc độ Baud cổng COM">
+          <span>Baud:</span>
+          <select id="baudRateSelect" aria-label="Tốc độ Baud">
+            <option value="115200" selected>115200</option>
+            <option value="9600">9600</option>
+            <option value="57600">57600</option>
+            <option value="230400">230400</option>
+          </select>
+        </label>
+        <button class="btn btn-ghost btn-sm" id="btnMqttTest" type="button" title="Gửi 1 gói JSON test qua Internet MQTT để kiểm tra">Test MQTT</button>
+        <button class="btn btn-ghost btn-sm" id="btnClearLog" type="button">Xóa log</button>
+        <button class="btn btn-ghost btn-sm" id="btnResetStats" type="button">Reset</button>
+        <button class="btn btn-ghost btn-sm" id="btnExportCsv" type="button">CSV</button>
+      </div>
+      <div class="serial-log" id="serialLog"></div>
+      <form class="serial-send-form" id="serialSendForm">
+        <input id="serialInput" type="text" placeholder="Gửi lệnh tới ESP32 (vd: CMD:RELAY:1)" autocomplete="off" />
+        <button class="btn btn-primary btn-sm" type="submit">Gửi</button>
+      </form>
+    </div>
+
+    <!-- Tab 2: Thresholds -->
+    <div class="drawer-panel" id="tab-thresholds">
+      <div class="threshold-grid">
+        <div class="th-card">
+          <h4>Nhiệt độ (°C)</h4>
+          <div class="th-row">
+            <label>Cảnh báo cao <input type="number" id="th-temp-warn" step="1" /></label>
+            <label>Nguy hiểm cao <input type="number" id="th-temp-danger" step="1" /></label>
+          </div>
+          <div class="th-row">
+            <label>Cảnh báo lạnh <input type="number" id="th-temp-low-warn" step="1" /></label>
+            <label>Nguy hiểm lạnh <input type="number" id="th-temp-low-danger" step="1" /></label>
+          </div>
+        </div>
+
+        <div class="th-card">
+          <h4>Độ ẩm (%)</h4>
+          <div class="th-row">
+            <label>Cảnh báo ẩm <input type="number" id="th-hum-warn" step="1" /></label>
+            <label>Nguy hiểm ẩm <input type="number" id="th-hum-danger" step="1" /></label>
+          </div>
+          <div class="th-row">
+            <label>Cảnh báo khô <input type="number" id="th-hum-low-warn" step="1" /></label>
+            <label>Nguy hiểm khô <input type="number" id="th-hum-low-danger" step="1" /></label>
+          </div>
+        </div>
+
+        <div class="th-card">
+          <h4>Nồng độ CO₂ (ppm)</h4>
+          <div class="th-row">
+            <label>Cảnh báo <input type="number" id="th-co2-warn" step="50" /></label>
+            <label>Nguy hiểm <input type="number" id="th-co2-danger" step="50" /></label>
+          </div>
+        </div>
+
+        <div class="th-card">
+          <h4>Khí Gas (ppm)</h4>
+          <div class="th-row">
+            <label>Cảnh báo <input type="number" id="th-gas-warn" step="20" /></label>
+            <label>Nguy hiểm <input type="number" id="th-gas-danger" step="20" /></label>
+          </div>
+        </div>
+      </div>
+
+      <div class="th-footer">
+        <button class="btn btn-primary btn-sm" id="btnSaveThresholds" type="button">Lưu ngưỡng</button>
+        <button class="btn btn-ghost btn-sm" id="btnDefaultThresholds" type="button">Khôi phục mặc định</button>
+      </div>
+    </div>
+
+    <!-- Tab 3: Protocol Reference -->
+    <div class="drawer-panel" id="tab-protocol">
+      <div class="protocol-box">
+        <h4>1. Kết nối Internet từ xa (WiFi / 4G qua MQTT)</h4>
+        <p>Nạp file <code>esp32_wifi_mqtt.ino</code> vào ESP32, nhập tên WiFi, mật khẩu và khớp <strong>Mã thiết bị (Device ID)</strong> với mục <strong>WiFi / MQTT</strong> trên web:</p>
+        <pre><code id="protocolTopicPreview">Broker : broker.emqx.io (TCP 1883 / WSS 8084)
+Data   : airguard/stm32-esp32-01/data
+Command: airguard/stm32-esp32-01/cmd</code></pre>
+
+        <h4>2. Chuỗi JSON chuẩn (dùng chung cả MQTT &amp; COM)</h4>
+        <pre><code>{"temp":28.5,"hum":65.0,"co2":450,"gas":120,"relay":0}</code></pre>
+        <p>Hoặc định dạng chữ rút gọn:</p>
+        <pre><code>TEMP:28.5,HUM:65.0,CO2:450,GAS:120</code></pre>
+
+        <h4>3. Lệnh điều khiển Web gửi xuống ESP32 → STM32</h4>
+        <pre><code>CMD:RELAY:1   // Bật LED PC13 / Quạt / Relay
+CMD:RELAY:0   // Tắt LED PC13 / Quạt / Relay</code></pre>
+
+        <h4>4. Lưu ý nguồn &amp; kết nối</h4>
+        <ul>
+          <li>Khi dùng <strong>WiFi / MQTT</strong>: cấp nguồn <code>5V - 1A/2A</code> qua Domino là mạch tự phát dữ liệu không dây, xem được từ bất cứ đâu (WiFi hoặc 4G).</li>
+          <li>Khi cắm cáp USB-C nạp code / dùng <strong>Cổng COM</strong>: nhớ rút nguồn 5V ngoài trên Domino và đóng Arduino Serial Monitor trước khi bấm kết nối.</li>
+        </ul>
+      </div>
+    </div>
+  </aside>
+
+  <!-- WiFi / MQTT Remote Connection Modal -->
+  <div class="modal-backdrop" id="mqttModalBackdrop" hidden></div>
+  <section class="modal" id="mqttModal" role="dialog" aria-modal="true" aria-labelledby="mqttModalTitle" hidden>
+    <div class="modal-head">
+      <div>
+        <h3 id="mqttModalTitle">Kết nối ESP32 từ xa qua Internet (MQTT)</h3>
+        <p class="modal-sub">Xem số đo &amp; điều khiển từ bất cứ đâu (WiFi hoặc 4G) — không cần dây USB</p>
+      </div>
+      <button class="btn btn-icon-only" id="btnMqttModalClose" type="button" aria-label="Đóng">✕</button>
+    </div>
+
+    <form class="modal-body" id="mqttForm">
+      <div class="form-field">
+        <label for="mqttBrokerPreset">Máy chủ MQTT (Broker)</label>
+        <select id="mqttBrokerPreset">
+          <option value="wss://broker.emqx.io:8084/mqtt">EMQX Public — broker.emqx.io (Nhanh tại VN · Khuyên dùng)</option>
+          <option value="wss://broker.hivemq.com:8884/mqtt">HiveMQ Public — broker.hivemq.com (Dự phòng)</option>
+          <option value="custom">Tự nhập Broker riêng (EMQX Cloud / HiveMQ Cloud)...</option>
+        </select>
+      </div>
+
+      <div class="form-field" id="mqttCustomUrlWrap" hidden>
+        <label for="mqttCustomUrl">Địa chỉ WebSocket Broker (WSS)</label>
+        <input id="mqttCustomUrl" type="url" placeholder="wss://your-cluster.s1.eu.hivemq.cloud:8884/mqtt" />
+      </div>
+
+      <div class="form-field">
+        <label for="mqttDeviceId">Mã thiết bị (Device ID — khớp với ESP32)</label>
+        <div class="input-with-btn">
+          <input id="mqttDeviceId" type="text" required pattern="[A-Za-z0-9_\-]{3,40}" placeholder="vd: stm32-esp32-01" />
+          <button class="btn btn-ghost btn-sm" id="btnGenDeviceId" type="button" title="Tạo mã ngẫu nhiên tránh trùng">Tạo mã</button>
+        </div>
+      </div>
+
+      <div class="topic-preview">
+        <div><span>Nhận dữ liệu:</span> <code id="previewTopicData">airguard/stm32-esp32-01/data</code></div>
+        <div><span>Gửi điều khiển:</span> <code id="previewTopicCmd">airguard/stm32-esp32-01/cmd</code></div>
+      </div>
+
+      <details class="auth-details">
+        <summary>Tài khoản Broker riêng (tùy chọn — bỏ trống nếu dùng Public Broker)</summary>
+        <div class="th-row" style="margin-top: 8px;">
+          <label>Username <input id="mqttUser" type="text" autocomplete="off" placeholder="(Trống)" /></label>
+          <label>Password <input id="mqttPass" type="password" autocomplete="off" placeholder="(Trống)" /></label>
+        </div>
+      </details>
+
+      <label class="checkbox-row">
+        <input id="mqttAutoConnect" type="checkbox" />
+        <span>Tự động kết nối MQTT mỗi khi mở trang web</span>
+      </label>
+
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="btnCopyEspConfig" type="button">Copy cấu hình ESP32</button>
+        <div class="modal-footer-right">
+          <button class="btn btn-danger" id="btnMqttDisconnect" type="button" hidden>Ngắt MQTT</button>
+          <button class="btn btn-wifi" id="btnMqttConnectSubmit" type="submit">Kết nối Internet</button>
+        </div>
+      </div>
+    </form>
+  </section>
+
+  <!-- Desktop Electron COM Port Picker Modal -->
+  <div class="modal-backdrop" id="comModalBackdrop" hidden></div>
+  <section class="modal modal-sm" id="comModal" role="dialog" aria-modal="true" aria-labelledby="comModalTitle" hidden>
+    <div class="modal-head">
+      <div>
+        <h3 id="comModalTitle">Chọn cổng COM của ESP32</h3>
+        <p class="modal-sub">Tự động cập nhật khi bạn cắm cáp USB ESP32 vào máy tính</p>
+      </div>
+      <button class="btn btn-icon-only" id="btnComModalClose" type="button" aria-label="Đóng">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="com-port-list" id="comPortList"></div>
+      <div class="modal-footer">
+        <span class="modal-hint">Đóng Arduino Serial Monitor trước khi kết nối</span>
+        <button class="btn btn-ghost btn-sm" id="btnComModalCancel" type="button">Hủy</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Toast notification -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="vendor/mqtt.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
