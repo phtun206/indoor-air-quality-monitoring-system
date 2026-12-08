@@ -28,6 +28,26 @@
 
 ---
 
+## Hardware Prototype & Live Gas-Alarm Test
+
+<p align="center">
+  <img src="docs/images/hardware-prototype.jpg" alt="AirGuard Finished Hardware Prototype with OLED, MQ-135, DHT11, and Power Switch" width="76%" />
+</p>
+
+<p align="center">
+  <em>Finished enclosure featuring <strong>MQ-135</strong> gas sensor (left), <strong>0.96&quot; SSD1306 OLED</strong> live display (center), <strong>DHT11</strong> temperature/humidity module (right), power switch, and internal STM32F103 + ESP32 + 5V Relay/SFM-27 Buzzer hardware.</em>
+</p>
+
+<p align="center">
+  <a href="docs/media/hardware-demo.mp4">
+    <img src="https://img.shields.io/badge/%E2%96%B6_Watch_Live_Hardware_Gas--Alarm_Demo_(MP4)-EF4444?style=for-the-badge" alt="Watch Live Hardware Demo Video" />
+  </a>
+</p>
+
+> **Demo Video ([`docs/media/hardware-demo.mp4`](docs/media/hardware-demo.mp4)):** Real-time test showing clean-air baseline (`T: 29.5°C`, `H: 68%`, `CO₂: 350 ppm`, `Gas: 86 ppm`, `TT: AN TOAN`) instantly spiking to `CO₂: 5000 ppm`, `Gas: 1500 ppm` (`TT: NGUY HIEM !!!`) and triggering the audible SFM-27 hardware buzzer when exposed to lighter gas, then recovering cleanly.
+
+---
+
 ## System Architecture
 
 ```mermaid
@@ -164,7 +184,9 @@ airguard-stm32-esp32-iot/
 │   └── preload.js
 ├── assets/                         # Custom chibi mascot sprites & app icons
 ├── vendor/                         # Bundled MQTT.js client for offline/local use
-├── docs/images/                    # Verified dashboard UI screenshots
+├── docs/
+│   ├── images/                     # Dashboard UI screenshots & hardware prototype photo
+│   └── media/hardware-demo.mp4     # Live hardware gas-alarm test video (OLED + buzzer)
 ├── index.html / styles.css / app.js # 4-Quadrant Web Dashboard (MQTT + Web Serial + Demo)
 ├── server.ps1 / MoWebGiamSat.bat   # 1-click local Windows web server launcher
 ├── SO_DO_NOI_DAY.md                # Detailed Vietnamese hardware wiring guide
