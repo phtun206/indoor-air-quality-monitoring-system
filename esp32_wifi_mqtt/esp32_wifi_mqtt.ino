@@ -9,6 +9,8 @@
  */
 
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
 #include <PubSubClient.h>
 
 // ===================== 1. CAU HINH WIFI & THIET BI =====================
@@ -18,6 +20,20 @@
 #else
   #include "secrets.example.h"
 #endif
+
+#ifndef CALLMEBOT_APIKEY
+  #define CALLMEBOT_APIKEY ""
+#endif
+#ifndef ZALO_BOT_TOKEN
+  #define ZALO_BOT_TOKEN   ""
+#endif
+#ifndef ZALO_CHAT_ID
+  #define ZALO_CHAT_ID     ""
+#endif
+#ifndef PUBLIC_WEB_URL
+  #define PUBLIC_WEB_URL   "https://phtun206.github.io/indoor-air-quality-monitoring-system/"
+#endif
+#define ALERT_COOLDOWN_MS  60000UL                 // Gian cach toi thieu 60s moi tin canh bao (chong spam)
 
 #define TEST_MODE         0                        // 0 = doc du lieu that tu STM32 | 1 = tu gia lap de test
 
@@ -62,6 +78,70 @@ int alarmLevel = 0;
 bool buzzerMuted = false;
 bool buzzerOutState = false;
 unsigned long lastBuzzerToggle = 0;
+unsigned long lastDirectAlertMs = 0;
+
+String urlEncodeStr(const String& str) {
+  String out = "";
+  const char* hex = "0123456789ABCDEF";
+  for (size_t i = 0; i < str.length(); i++) {
+    unsigned char c = (unsigned char)str[i];
+    if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+      out += (char)c;
+    } else if (c == ' ') {
+      out += "%20";
+    } else {
+      out += '%';
+      out += hex[(c >> 4) & 0x0F];
+      out += hex[c & 0x0F];
+    }
+  }
+  return out;
+}
+
+// Tuy chon gui canh bao truc tiep 24/7 tu ESP32 ve Messenger / Zalo Bot khi len muc Nguy hiem (Do)
+void sendDirectCloudAlerts(float t, float h, float co2, float gas) {
+  bool hasMess = (strlen(CALLMEBOT_APIKEY) > 0);
+  bool hasZalo = (strlen(ZALO_BOT_TOKEN) > 0 && strlen(ZALO_CHAT_ID) > 0);
+  if (!hasMess && !hasZalo) return;
+  if (WiFi.status() != WL_CONNECTED) return;
+
+  unsigned long now = millis();
+  if (lastDirectAlertMs != 0 && (now - lastDirectAlertMs) < ALERT_COOLDOWN_MS) return;
+  lastDirectAlertMs = now;
+
+  String msg = "CANH BAO NGUY HIEM - Khong khi trong nha!\n";
+  msg += "- Nhiet do: " + String(t, 1) + " C\n";
+  msg += "- Do am: " + String((int)h) + " %\n";
+  msg += "- CO2: " + String((int)co2) + " ppm\n";
+  msg += "- Khi Gas: " + String((int)gas) + " ppm\n";
+  msg += "Xem truc tiep: " + String(PUBLIC_WEB_URL);
+
+  WiFiClientSecure secureClient;
+  secureClient.setInsecure();
+  HTTPClient http;
+  http.setTimeout(3500);
+
+  if (hasMess) {
+    String url = String("https://api.callmebot.com/facebook/send.php?apikey=")
+               + urlEncodeStr(CALLMEBOT_APIKEY) + "&text=" + urlEncodeStr(msg);
+    if (http.begin(secureClient, url)) {
+      int code = http.GET();
+      Serial.printf("[ALERT Messenger] HTTP %d\n", code);
+      http.end();
+    }
+  }
+
+  if (hasZalo) {
+    String zUrl = String("https://bot-api.zaloplatforms.com/bot") + ZALO_BOT_TOKEN + "/sendMessage";
+    if (http.begin(secureClient, zUrl)) {
+      http.addHeader("Content-Type", "application/x-www-form-urlencoded");
+      String body = "chat_id=" + urlEncodeStr(ZALO_CHAT_ID) + "&text=" + urlEncodeStr(msg);
+      int code = http.POST(body);
+      Serial.printf("[ALERT ZaloBot] HTTP %d\n", code);
+      http.end();
+    }
+  }
+}
 
 // Tach so thuc theo khoa trong chuoi JSON (khong can cai them thu vien ArduinoJson)
 bool extractJsonFloat(const String& json, const char* key, float& outVal) {
@@ -82,21 +162,26 @@ bool extractJsonFloat(const String& json, const char* key, float& outVal) {
 // Danh gia muc canh bao tu chuoi JSON de dieu khien coi
 void updateAlarmFromJson(const String& json) {
   float v = 0;
+  float lastT = 0, lastH = 0, lastCo2 = 0, lastGas = 0;
   int level = 0;
 
   if (extractJsonFloat(json, "temp", v)) {
+    lastT = v;
     if (v >= TEMP_DANGER || v <= TEMP_LOW_DANGER) level = max(level, 2);
     else if (v >= TEMP_WARN || v < TEMP_LOW_WARN) level = max(level, 1);
   }
   if (extractJsonFloat(json, "hum", v)) {
+    lastH = v;
     if (v >= HUM_DANGER || v <= HUM_LOW_DANGER) level = max(level, 2);
-    else if (v >= HUM_WARN || v <= HUM_LOW_WARN) level = max(level, 1);
+    else if (v >= HUM_WARN || v < HUM_LOW_WARN) level = max(level, 1);
   }
   if (extractJsonFloat(json, "co2", v)) {
+    lastCo2 = v;
     if (v >= CO2_DANGER) level = max(level, 2);
     else if (v >= CO2_WARN) level = max(level, 1);
   }
   if (extractJsonFloat(json, "gas", v)) {
+    lastGas = v;
     if (v >= GAS_DANGER) level = max(level, 2);
     else if (v >= GAS_WARN) level = max(level, 1);
   }
@@ -105,6 +190,13 @@ void updateAlarmFromJson(const String& json) {
   if (alarmLevel == 0 || buzzerMuted) {
     buzzerOutState = false;
     digitalWrite(BUZZER_PIN, LOW);
+  } else if (alarmLevel == 2) {
+    // Dong coi ngay truoc khi goi HTTPS canh bao de khong tre 1ms nao
+    if (!buzzerMuted) {
+      buzzerOutState = true;
+      digitalWrite(BUZZER_PIN, HIGH);
+    }
+    sendDirectCloudAlerts(lastT, lastH, lastCo2, lastGas);
   }
 }
 

@@ -7,8 +7,23 @@
 
   const STORAGE_KEY = 'airguard_thresholds_v2';
   const MQTT_STORAGE_KEY = 'airguard_mqtt_v2';
+  const NOTIFY_STORAGE_KEY = 'airguard_notify_v1';
+  const PUBLIC_WEB_URL = 'https://phtun206.github.io/indoor-air-quality-monitoring-system/';
   const MAX_HISTORY = 28;
   const MAX_CSV_ROWS = 500;
+
+  const DEFAULT_NOTIFY = {
+    enabled: false,
+    minLevel: 'danger',
+    cooldownSec: 60,
+    onRecovery: true,
+    allowDemo: true,
+    browserPush: false,
+    messenger: { enabled: false, apiKey: '' },
+    zalo:      { enabled: false, botToken: '', chatId: '' },
+    telegram:  { enabled: false, botToken: '', chatId: '' },
+    webhook:   { enabled: false, url: '' },
+  };
 
   const DEFAULT_MQTT = {
     preset: 'wss://broker.emqx.io:8084/mqtt',
@@ -28,6 +43,13 @@
 
   let thresholds = loadThresholds();
   let mqttConfig = loadMqttConfig();
+  let notifyConfig = loadNotifyConfig();
+  const notifyState = {
+    lastOverallLevel: 'idle',
+    lastSentAt: 0,
+    wasAlerted: false,
+    sending: false,
+  };
 
   // Live sensor state
   const state = {
@@ -87,6 +109,8 @@
     btnRelayText: $('btnRelayText'),
     btnDemo: $('btnDemo'),
     btnDemoText: $('btnDemoText'),
+    btnNotify: $('btnNotify'),
+    notifyDot: $('notifyDot'),
     btnSound: $('btnSound'),
     btnDrawer: $('btnDrawer'),
     btnDrawerClose: $('btnDrawerClose'),
@@ -120,6 +144,32 @@
     btnCopyEspConfig: $('btnCopyEspConfig'),
     btnMqttDisconnect: $('btnMqttDisconnect'),
     btnMqttConnectSubmit: $('btnMqttConnectSubmit'),
+    // Alert Messaging Modal (Messenger / Zalo / Telegram / Webhook)
+    notifyModal: $('notifyModal'),
+    notifyModalBackdrop: $('notifyModalBackdrop'),
+    btnNotifyModalClose: $('btnNotifyModalClose'),
+    btnNotifyCancel: $('btnNotifyCancel'),
+    notifyForm: $('notifyForm'),
+    notifyEnabled: $('notifyEnabled'),
+    notifyMessEnabled: $('notifyMessEnabled'),
+    notifyMessKey: $('notifyMessKey'),
+    notifyZaloEnabled: $('notifyZaloEnabled'),
+    notifyZaloToken: $('notifyZaloToken'),
+    notifyZaloChatId: $('notifyZaloChatId'),
+    btnZaloGetUpdates: $('btnZaloGetUpdates'),
+    notifyTgEnabled: $('notifyTgEnabled'),
+    notifyTgToken: $('notifyTgToken'),
+    notifyTgChatId: $('notifyTgChatId'),
+    btnTgGetUpdates: $('btnTgGetUpdates'),
+    notifyWebhookEnabled: $('notifyWebhookEnabled'),
+    notifyWebhookUrl: $('notifyWebhookUrl'),
+    notifyMinLevel: $('notifyMinLevel'),
+    notifyCooldown: $('notifyCooldown'),
+    notifyOnRecovery: $('notifyOnRecovery'),
+    notifyAllowDemo: $('notifyAllowDemo'),
+    notifyBrowserPush: $('notifyBrowserPush'),
+    notifyLastStatus: $('notifyLastStatus'),
+    btnNotifyTest: $('btnNotifyTest'),
     // Desktop Electron COM Picker Modal
     comModal: $('comModal'),
     comModalBackdrop: $('comModalBackdrop'),
@@ -553,6 +603,7 @@
         relay: state.relay,
       });
       if (state.csvRows.length > MAX_CSV_ROWS) state.csvRows.shift();
+      checkAndTriggerAlerts(sourceLabel);
     }
   }
 
@@ -1302,6 +1353,376 @@
   }
 
   /* ------------------------------------------------------------------------
+     Real-Time Alert Messaging Engine (Messenger / Zalo Bot / Telegram / Webhook)
+     ------------------------------------------------------------------------ */
+  function loadNotifyConfig() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(NOTIFY_STORAGE_KEY));
+      if (!saved) return structuredClone(DEFAULT_NOTIFY);
+      return {
+        ...DEFAULT_NOTIFY,
+        ...saved,
+        messenger: { ...DEFAULT_NOTIFY.messenger, ...(saved.messenger || {}) },
+        zalo:      { ...DEFAULT_NOTIFY.zalo,      ...(saved.zalo || {}) },
+        telegram:  { ...DEFAULT_NOTIFY.telegram,  ...(saved.telegram || {}) },
+        webhook:   { ...DEFAULT_NOTIFY.webhook,   ...(saved.webhook || {}) },
+      };
+    } catch {
+      return structuredClone(DEFAULT_NOTIFY);
+    }
+  }
+
+  function saveNotifyConfig() {
+    localStorage.setItem(NOTIFY_STORAGE_KEY, JSON.stringify(notifyConfig));
+  }
+
+  function getActiveChannelNames(cfg = notifyConfig) {
+    const names = [];
+    if (cfg.messenger.enabled && cfg.messenger.apiKey.trim()) names.push('Messenger');
+    if (cfg.zalo.enabled && cfg.zalo.botToken.trim() && cfg.zalo.chatId.trim()) names.push('Zalo');
+    if (cfg.telegram.enabled && cfg.telegram.botToken.trim() && cfg.telegram.chatId.trim()) names.push('Telegram');
+    if (cfg.webhook.enabled && cfg.webhook.url.trim()) names.push('Webhook');
+    if (cfg.browserPush) names.push('Trình duyệt');
+    return names;
+  }
+
+  function refreshNotifyIndicators(cfg = notifyConfig) {
+    const messOn = Boolean(cfg.messenger.enabled && cfg.messenger.apiKey.trim());
+    const zaloOn = Boolean(cfg.zalo.enabled && cfg.zalo.botToken.trim() && cfg.zalo.chatId.trim());
+    const tgOn   = Boolean(cfg.telegram.enabled && cfg.telegram.botToken.trim() && cfg.telegram.chatId.trim());
+    const whOn   = Boolean(cfg.webhook.enabled && cfg.webhook.url.trim());
+
+    $('dot-messenger').hidden = !messOn;
+    $('dot-zalo').hidden = !zaloOn;
+    $('dot-telegram').hidden = !tgOn;
+    $('dot-webhook').hidden = !whOn;
+
+    const anyReady = cfg.enabled && (messOn || zaloOn || tgOn || whOn || cfg.browserPush);
+    ui.btnNotify.classList.toggle('active', anyReady);
+    ui.notifyDot.hidden = !anyReady;
+  }
+
+  function syncNotifyFormFromConfig() {
+    ui.notifyEnabled.checked = Boolean(notifyConfig.enabled);
+    ui.notifyMessEnabled.checked = Boolean(notifyConfig.messenger.enabled);
+    ui.notifyMessKey.value = notifyConfig.messenger.apiKey || '';
+    ui.notifyZaloEnabled.checked = Boolean(notifyConfig.zalo.enabled);
+    ui.notifyZaloToken.value = notifyConfig.zalo.botToken || '';
+    ui.notifyZaloChatId.value = notifyConfig.zalo.chatId || '';
+    ui.notifyTgEnabled.checked = Boolean(notifyConfig.telegram.enabled);
+    ui.notifyTgToken.value = notifyConfig.telegram.botToken || '';
+    ui.notifyTgChatId.value = notifyConfig.telegram.chatId || '';
+    ui.notifyWebhookEnabled.checked = Boolean(notifyConfig.webhook.enabled);
+    ui.notifyWebhookUrl.value = notifyConfig.webhook.url || '';
+    ui.notifyMinLevel.value = notifyConfig.minLevel || 'danger';
+    ui.notifyCooldown.value = String(notifyConfig.cooldownSec || 60);
+    ui.notifyOnRecovery.checked = Boolean(notifyConfig.onRecovery);
+    ui.notifyAllowDemo.checked = Boolean(notifyConfig.allowDemo);
+    ui.notifyBrowserPush.checked = Boolean(notifyConfig.browserPush);
+    refreshNotifyIndicators(notifyConfig);
+  }
+
+  function readNotifyFormToConfig() {
+    return {
+      enabled: ui.notifyEnabled.checked,
+      minLevel: ui.notifyMinLevel.value === 'warn' ? 'warn' : 'danger',
+      cooldownSec: Math.max(15, Number(ui.notifyCooldown.value) || 60),
+      onRecovery: ui.notifyOnRecovery.checked,
+      allowDemo: ui.notifyAllowDemo.checked,
+      browserPush: ui.notifyBrowserPush.checked,
+      messenger: {
+        enabled: ui.notifyMessEnabled.checked,
+        apiKey: ui.notifyMessKey.value.trim(),
+      },
+      zalo: {
+        enabled: ui.notifyZaloEnabled.checked,
+        botToken: ui.notifyZaloToken.value.trim(),
+        chatId: ui.notifyZaloChatId.value.trim(),
+      },
+      telegram: {
+        enabled: ui.notifyTgEnabled.checked,
+        botToken: ui.notifyTgToken.value.trim(),
+        chatId: ui.notifyTgChatId.value.trim(),
+      },
+      webhook: {
+        enabled: ui.notifyWebhookEnabled.checked,
+        url: ui.notifyWebhookUrl.value.trim(),
+      },
+    };
+  }
+
+  function setNotifyModalOpen(open) {
+    if (open) syncNotifyFormFromConfig();
+    ui.notifyModal.hidden = !open;
+    ui.notifyModalBackdrop.hidden = !open;
+  }
+
+  function levelToVi(lvl) {
+    if (lvl === 'danger') return 'NGUY HIEM';
+    if (lvl === 'warn') return 'Canh bao';
+    if (lvl === 'safe') return 'An toan';
+    return 'Cho';
+  }
+
+  function getDashboardShareUrl() {
+    if (window.location.protocol === 'https:' && !window.location.hostname.includes('localhost')) {
+      return window.location.href;
+    }
+    return PUBLIC_WEB_URL;
+  }
+
+  function buildAlertMessage(kind, sourceLabel) {
+    const timeStr = new Date().toLocaleTimeString('vi-VN');
+    const tStr = state.temp !== null ? `${state.temp.toFixed(1)}°C` : '--';
+    const hStr = state.hum !== null ? `${Math.round(state.hum)}%` : '--';
+    const cStr = state.co2 !== null ? `${Math.round(state.co2)} ppm` : '--';
+    const gStr = state.gas !== null ? `${Math.round(state.gas)} ppm` : '--';
+
+    let header = '[THU NGHIEM] He thong Do Chat luong Khong khi';
+    if (kind === 'danger') header = 'CANH BAO NGUY HIEM - Khong khi trong nha!';
+    else if (kind === 'warn') header = 'CANH BAO MUC VANG - Khong khi trong nha!';
+    else if (kind === 'recovery') header = 'AN TOAN TRO LAI - Khong khi da on dinh!';
+
+    const lines = [
+      header,
+      `Thoi gian: ${timeStr} (${sourceLabel})`,
+      `- Nhiet do: ${tStr} (${levelToVi(state.levels.temp)})`,
+      `- Do am: ${hStr} (${levelToVi(state.levels.hum)})`,
+      `- CO2: ${cStr} (${levelToVi(state.levels.co2)})`,
+      `- Khi Gas: ${gStr} (${levelToVi(state.levels.gas)})`,
+      `Xem truc tiep: ${getDashboardShareUrl()}`,
+    ];
+    return { title: header, text: lines.join('\n') };
+  }
+
+  async function dispatchAlertChannels(cfg, kind, sourceLabel, isTest = false) {
+    if (notifyState.sending && !isTest) return;
+    const channels = getActiveChannelNames(cfg);
+    if (channels.length === 0) {
+      if (isTest) {
+        showToast('Hãy bật và nhập thông tin ít nhất 1 kênh (Messenger / Zalo / Telegram / Webhook)!');
+      }
+      return;
+    }
+
+    notifyState.sending = true;
+    const { title, text } = buildAlertMessage(kind, sourceLabel);
+    const results = [];
+
+    // 1. Facebook Messenger via CallMeBot (CORS-safe GET no-cors)
+    if (cfg.messenger.enabled && cfg.messenger.apiKey) {
+      try {
+        const url = `https://api.callmebot.com/facebook/send.php?apikey=${encodeURIComponent(cfg.messenger.apiKey)}&text=${encodeURIComponent(text)}`;
+        await fetch(url, { mode: 'no-cors', cache: 'no-store' });
+        results.push('Messenger: Đã gửi');
+      } catch (err) {
+        results.push(`Messenger: Lỗi (${err.message})`);
+      }
+    }
+
+    // 2. Zalo Bot Platform (CORS-safelisted x-www-form-urlencoded POST)
+    if (cfg.zalo.enabled && cfg.zalo.botToken && cfg.zalo.chatId) {
+      try {
+        const zUrl = `https://bot-api.zaloplatforms.com/bot${encodeURIComponent(cfg.zalo.botToken)}/sendMessage`;
+        const form = new URLSearchParams({ chat_id: cfg.zalo.chatId, text });
+        await fetch(zUrl, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: form.toString(),
+        });
+        results.push('Zalo Bot: Đã gửi');
+      } catch (err) {
+        results.push(`Zalo Bot: Lỗi (${err.message})`);
+      }
+    }
+
+    // 3. Telegram Bot API (native CORS + JSON verification)
+    if (cfg.telegram.enabled && cfg.telegram.botToken && cfg.telegram.chatId) {
+      try {
+        const tgUrl = `https://api.telegram.org/bot${encodeURIComponent(cfg.telegram.botToken)}/sendMessage`;
+        const res = await fetch(tgUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: cfg.telegram.chatId, text }),
+        });
+        const data = await res.json();
+        if (data.ok) results.push('Telegram: OK');
+        else results.push(`Telegram: Lỗi (${data.description || res.status})`);
+      } catch (err) {
+        results.push(`Telegram: Lỗi (${err.message})`);
+      }
+    }
+
+    // 4. Custom Webhook (Make.com / n8n / Zapier / Discord / Zalo OA bridge)
+    if (cfg.webhook.enabled && cfg.webhook.url) {
+      const payload = {
+        content: text, // Discord-compatible field
+        title,
+        level: kind,
+        message: text,
+        deviceId: getMqttTopics().id,
+        metrics: {
+          temp: state.temp,
+          hum: state.hum,
+          co2: state.co2,
+          gas: state.gas,
+        },
+        url: getDashboardShareUrl(),
+        timestamp: new Date().toISOString(),
+      };
+      try {
+        const res = await fetch(cfg.webhook.url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        results.push(res.ok ? 'Webhook: OK' : `Webhook: HTTP ${res.status}`);
+      } catch {
+        try {
+          await fetch(cfg.webhook.url, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+            body: JSON.stringify(payload),
+          });
+          results.push('Webhook: Đã gửi');
+        } catch (err2) {
+          results.push(`Webhook: Lỗi (${err2.message})`);
+        }
+      }
+    }
+
+    // 5. Native Browser / Phone Push Notification
+    if (cfg.browserPush && 'Notification' in window) {
+      try {
+        if (Notification.permission === 'default') {
+          await Notification.requestPermission();
+        }
+        if (Notification.permission === 'granted') {
+          new Notification(title, {
+            body: text.split('\n').slice(2, 6).join(' · '),
+            icon: 'assets/icon.png',
+          });
+          results.push('Popup trình duyệt: OK');
+        }
+      } catch {
+        // Ignore blocked notifications
+      }
+    }
+
+    const summary = `[${new Date().toLocaleTimeString('vi-VN')}] ${results.join(' | ')}`;
+    ui.notifyLastStatus.textContent = summary;
+    appendLog(`Cảnh báo tin nhắn (${kind.toUpperCase()}): ${results.join(' | ')}`, kind === 'danger' ? 'err' : 'tx');
+    if (isTest) showToast(`Đã gửi tin thử: ${results.join(' · ')}`);
+    notifyState.sending = false;
+  }
+
+  function computeOverallLevel() {
+    const lvls = [state.levels.temp, state.levels.hum, state.levels.co2, state.levels.gas];
+    if (lvls.includes('danger')) return 'danger';
+    if (lvls.includes('warn')) return 'warn';
+    if (lvls.includes('safe')) return 'safe';
+    return 'idle';
+  }
+
+  function checkAndTriggerAlerts(sourceLabel) {
+    const overall = computeOverallLevel();
+    const prev = notifyState.lastOverallLevel;
+    notifyState.lastOverallLevel = overall;
+
+    if (!notifyConfig.enabled) return;
+    if (demoActive && !notifyConfig.allowDemo) return;
+    if (getActiveChannelNames(notifyConfig).length === 0) return;
+
+    const triggersAlert =
+      overall === 'danger' || (notifyConfig.minLevel === 'warn' && overall === 'warn');
+
+    if (triggersAlert) {
+      const isEscalation =
+        (overall === 'danger' && prev !== 'danger') ||
+        (overall === 'warn' && prev === 'safe');
+      const cooldownPassed = Date.now() - notifyState.lastSentAt >= notifyConfig.cooldownSec * 1000;
+
+      if (isEscalation || cooldownPassed) {
+        notifyState.lastSentAt = Date.now();
+        notifyState.wasAlerted = true;
+        dispatchAlertChannels(notifyConfig, overall, sourceLabel, false);
+      }
+    } else if (overall === 'safe' && notifyState.wasAlerted && notifyConfig.onRecovery) {
+      notifyState.wasAlerted = false;
+      notifyState.lastSentAt = Date.now();
+      dispatchAlertChannels(notifyConfig, 'recovery', sourceLabel, false);
+    }
+  }
+
+  function bindNotifyEvents() {
+    ui.btnNotify.addEventListener('click', () => setNotifyModalOpen(true));
+    ui.btnNotifyModalClose.addEventListener('click', () => setNotifyModalOpen(false));
+    ui.btnNotifyCancel.addEventListener('click', () => setNotifyModalOpen(false));
+    ui.notifyModalBackdrop.addEventListener('click', () => setNotifyModalOpen(false));
+
+    // Channel tabs inside Notify Modal
+    document.querySelectorAll('.notify-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.notify-tab').forEach((t) => t.classList.remove('active'));
+        document.querySelectorAll('.notify-panel').forEach((p) => p.classList.remove('active'));
+        tab.classList.add('active');
+        $(`npanel-${tab.dataset.ntab}`).classList.add('active');
+      });
+    });
+
+    // Helper buttons to fetch Chat ID in 1 click
+    ui.btnZaloGetUpdates.addEventListener('click', () => {
+      const token = ui.notifyZaloToken.value.trim();
+      if (!token) {
+        showToast('Hãy dán Zalo Bot Token trước rồi bấm Lấy Chat ID!');
+        ui.notifyZaloToken.focus();
+        return;
+      }
+      window.open(`https://bot-api.zaloplatforms.com/bot${encodeURIComponent(token)}/getUpdates`, '_blank', 'noopener');
+    });
+
+    ui.btnTgGetUpdates.addEventListener('click', () => {
+      const token = ui.notifyTgToken.value.trim();
+      if (!token) {
+        showToast('Hãy dán Telegram Bot Token trước rồi bấm Lấy Chat ID!');
+        ui.notifyTgToken.focus();
+        return;
+      }
+      window.open(`https://api.telegram.org/bot${encodeURIComponent(token)}/getUpdates`, '_blank', 'noopener');
+    });
+
+    // Request Browser Notification permission when checkbox toggled on
+    ui.notifyBrowserPush.addEventListener('change', () => {
+      if (ui.notifyBrowserPush.checked && 'Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission();
+      }
+    });
+
+    // Send live test alert using current form values
+    ui.btnNotifyTest.addEventListener('click', () => {
+      const previewCfg = readNotifyFormToConfig();
+      dispatchAlertChannels(previewCfg, 'test', 'Thử nghiệm Web', true);
+    });
+
+    // Save notification settings
+    ui.notifyForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      notifyConfig = readNotifyFormToConfig();
+      saveNotifyConfig();
+      refreshNotifyIndicators(notifyConfig);
+      setNotifyModalOpen(false);
+      const active = getActiveChannelNames(notifyConfig);
+      if (notifyConfig.enabled && active.length > 0) {
+        showToast(`Đã bật cảnh báo tự động qua: ${active.join(', ')}`);
+      } else {
+        showToast('Đã lưu cài đặt thông báo.');
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------------
      Desktop Electron COM Port Picker Modal
      ------------------------------------------------------------------------ */
   function setComModalOpen(open) {
@@ -1395,7 +1816,9 @@
     renderMeterZones();
     populateThresholdInputs();
     syncMqttFormFromConfig();
+    syncNotifyFormFromConfig();
     bindDesktopBridge();
+    bindNotifyEvents();
     bindEvents();
     refreshConnectionBadge();
     startFreshnessWatcher();

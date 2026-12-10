@@ -3,7 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Giám Sát Môi Trường 4 Ô — STM32 &amp; ESP32</title>
+  <meta name="theme-color" content="#090e1a" />
+  <meta name="description" content="Hệ thống Đo & Giám sát Chất lượng Không khí Trong nhà thời gian thực (STM32F103 · ESP32 · MQTT · Cảnh báo Zalo/Messenger)." />
+  <meta property="og:title" content="Hệ Thống Đo Chất Lượng Không Khí Trong Nhà — STM32 & ESP32" />
+  <meta property="og:description" content="Giám sát thời gian thực Nhiệt độ, Độ ẩm, CO₂, Khí Gas qua Internet MQTT & tự động gửi cảnh báo Zalo / Messenger." />
+  <meta property="og:image" content="https://phtun206.github.io/indoor-air-quality-monitoring-system/docs/images/dashboard-mqtt-live.png" />
+  <title>Hệ Thống Đo Chất Lượng Không Khí Trong Nhà — AirGuard STM32 · ESP32</title>
   <link rel="icon" type="image/png" href="assets/icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -57,6 +62,14 @@
           <polygon points="5 3 19 12 5 21 5 3"/>
         </svg>
         <span id="btnDemoText">Mô phỏng</span>
+      </button>
+
+      <button id="btnNotify" class="btn btn-notify" type="button" title="Cài đặt gửi cảnh báo tự động về Zalo / Messenger / Telegram">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+        </svg>
+        <span id="btnNotifyText">Zalo / Mess</span>
+        <span class="notify-dot" id="notifyDot" hidden></span>
       </button>
 
       <button id="btnSound" class="btn btn-icon-only" type="button" title="Bật / Tắt âm thanh cảnh báo" aria-label="Âm thanh cảnh báo" data-muted="false">
@@ -594,6 +607,164 @@ CMD:RELAY:0   // Tắt LED PC13 / Quạt / Relay</code></pre>
         <div class="modal-footer-right">
           <button class="btn btn-danger" id="btnMqttDisconnect" type="button" hidden>Ngắt MQTT</button>
           <button class="btn btn-wifi" id="btnMqttConnectSubmit" type="submit">Kết nối Internet</button>
+        </div>
+      </div>
+    </form>
+  </section>
+
+  <!-- Real-Time Alert Messaging Modal (Messenger / Zalo Bot / Telegram / Webhook) -->
+  <div class="modal-backdrop" id="notifyModalBackdrop" hidden></div>
+  <section class="modal modal-notify" id="notifyModal" role="dialog" aria-modal="true" aria-labelledby="notifyModalTitle" hidden>
+    <div class="modal-head">
+      <div>
+        <h3 id="notifyModalTitle">Cảnh báo tự động về Zalo &amp; Messenger</h3>
+        <p class="modal-sub">Tự động nhắn tin kèm chỉ số &amp; link Web ngay khi vượt ngưỡng (lưu riêng trên trình duyệt của bạn)</p>
+      </div>
+      <button class="btn btn-icon-only" id="btnNotifyModalClose" type="button" aria-label="Đóng">✕</button>
+    </div>
+
+    <form class="modal-body" id="notifyForm">
+      <label class="notify-master-toggle">
+        <input id="notifyEnabled" type="checkbox" />
+        <span><strong>Bật tự động gửi tin nhắn cảnh báo</strong> khi chất lượng không khí vượt ngưỡng</span>
+      </label>
+
+      <!-- Channel Selector Tabs -->
+      <div class="notify-tabs" id="notifyTabs" role="tablist">
+        <button class="notify-tab active" data-ntab="messenger" type="button" role="tab">
+          Messenger <span class="ntab-dot" id="dot-messenger" hidden></span>
+        </button>
+        <button class="notify-tab" data-ntab="zalo" type="button" role="tab">
+          Zalo Bot <span class="ntab-dot" id="dot-zalo" hidden></span>
+        </button>
+        <button class="notify-tab" data-ntab="telegram" type="button" role="tab">
+          Telegram <span class="ntab-dot" id="dot-telegram" hidden></span>
+        </button>
+        <button class="notify-tab" data-ntab="webhook" type="button" role="tab">
+          Webhook <span class="ntab-dot" id="dot-webhook" hidden></span>
+        </button>
+      </div>
+
+      <!-- Panel 1: Facebook Messenger (CallMeBot) -->
+      <div class="notify-panel active" id="npanel-messenger">
+        <label class="checkbox-row">
+          <input id="notifyMessEnabled" type="checkbox" />
+          <span>Kích hoạt gửi về <strong>Facebook Messenger</strong> (qua CallMeBot miễn phí)</span>
+        </label>
+        <div class="form-field">
+          <label for="notifyMessKey">CallMeBot API Key</label>
+          <input id="notifyMessKey" type="password" autocomplete="off" placeholder="Dán mã apikey nhận từ @api.callmebot" />
+        </div>
+        <div class="notify-guide">
+          <strong>Lấy API Key miễn phí trong 30 giây:</strong><br/>
+          1. Mở Messenger tới <a href="https://m.me/api.callmebot" target="_blank" rel="noopener">m.me/api.callmebot</a> (hoặc tìm <code>@api.callmebot</code>).<br/>
+          2. Nhắn đúng dòng chữ <code>create apikey</code> → Bot sẽ trả về mã Key để dán vào ô trên.
+        </div>
+      </div>
+
+      <!-- Panel 2: Zalo Bot Platform -->
+      <div class="notify-panel" id="npanel-zalo">
+        <label class="checkbox-row">
+          <input id="notifyZaloEnabled" type="checkbox" />
+          <span>Kích hoạt gửi về <strong>Zalo Bot</strong> (Zalo Bot Platform chính chủ)</span>
+        </label>
+        <div class="form-field">
+          <label for="notifyZaloToken">Zalo Bot Token</label>
+          <input id="notifyZaloToken" type="password" autocomplete="off" placeholder="vd: 123456789:AbCdEfGh..." />
+        </div>
+        <div class="form-field">
+          <label for="notifyZaloChatId">Zalo Chat ID người nhận</label>
+          <div class="input-with-btn">
+            <input id="notifyZaloChatId" type="text" autocomplete="off" placeholder="vd: 839201948..." />
+            <button class="btn btn-ghost btn-sm" id="btnZaloGetUpdates" type="button" title="Mở API getUpdates để xem Chat ID sau khi nhắn cho Bot">Lấy Chat ID</button>
+          </div>
+        </div>
+        <div class="notify-guide">
+          <strong>Cách tạo Zalo Bot miễn phí (chính chủ):</strong><br/>
+          1. Mở app Zalo → tìm <strong>Zalo Bot Manager</strong> → chọn <strong>Tạo bot</strong> (tên bắt đầu bằng <code>Bot ...</code>) để nhận <code>Bot Token</code>.<br/>
+          2. Nhắn 1 tin bất kỳ cho Bot bạn vừa tạo → dán Token lên trên rồi bấm nút <strong>Lấy Chat ID</strong>.
+        </div>
+      </div>
+
+      <!-- Panel 3: Telegram Bot -->
+      <div class="notify-panel" id="npanel-telegram">
+        <label class="checkbox-row">
+          <input id="notifyTgEnabled" type="checkbox" />
+          <span>Kích hoạt gửi về <strong>Telegram Bot</strong> (miễn phí vĩnh viễn, 100% ổn định)</span>
+        </label>
+        <div class="form-field">
+          <label for="notifyTgToken">Telegram Bot Token</label>
+          <input id="notifyTgToken" type="password" autocomplete="off" placeholder="vd: 7123456789:AAH..." />
+        </div>
+        <div class="form-field">
+          <label for="notifyTgChatId">Telegram Chat ID</label>
+          <div class="input-with-btn">
+            <input id="notifyTgChatId" type="text" autocomplete="off" placeholder="vd: 1029384756" />
+            <button class="btn btn-ghost btn-sm" id="btnTgGetUpdates" type="button" title="Mở getUpdates để lấy Chat ID">Lấy Chat ID</button>
+          </div>
+        </div>
+        <div class="notify-guide">
+          <strong>Cách lấy nhanh:</strong> Nhắn <code>/newbot</code> cho <code>@BotFather</code> để lấy Token → nhắn <code>/start</code> cho Bot vừa tạo → bấm <strong>Lấy Chat ID</strong>.
+        </div>
+      </div>
+
+      <!-- Panel 4: Custom Webhook (Zalo OA / Make / n8n / Discord) -->
+      <div class="notify-panel" id="npanel-webhook">
+        <label class="checkbox-row">
+          <input id="notifyWebhookEnabled" type="checkbox" />
+          <span>Kích hoạt <strong>Webhook URL</strong> (Zalo OA / n8n / Make.com / Zapier / Discord)</span>
+        </label>
+        <div class="form-field">
+          <label for="notifyWebhookUrl">Địa chỉ Webhook (POST JSON)</label>
+          <input id="notifyWebhookUrl" type="url" autocomplete="off" placeholder="https://hook.eu2.make.com/... hoặc Discord Webhook URL" />
+        </div>
+        <div class="notify-guide">
+          Web sẽ gửi <code>POST JSON</code> gồm <code>{ content, title, level, message, metrics, url }</code> — tương thích trực tiếp với <strong>Make.com, n8n, Zapier, Discord</strong> hoặc cầu nối <strong>Zalo OA</strong>.
+        </div>
+      </div>
+
+      <!-- Shared Anti-Spam & Trigger Rules -->
+      <div class="notify-rules-grid">
+        <div class="form-field">
+          <label for="notifyMinLevel">Mức gửi cảnh báo</label>
+          <select id="notifyMinLevel">
+            <option value="danger">Chỉ khi NGUY HIỂM (Mức Đỏ)</option>
+            <option value="warn">Cả CẢNH BÁO (Vàng) &amp; NGUY HIỂM (Đỏ)</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label for="notifyCooldown">Chống spam (giãn cách)</label>
+          <select id="notifyCooldown">
+            <option value="30">30 giây / tin</option>
+            <option value="60">60 giây / tin (Khuyên dùng)</option>
+            <option value="180">3 phút / tin</option>
+            <option value="300">5 phút / tin</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="notify-checks">
+        <label class="checkbox-row">
+          <input id="notifyOnRecovery" type="checkbox" />
+          <span>Gửi thêm 1 tin báo khi không khí trở lại <strong>AN TOÀN</strong></span>
+        </label>
+        <label class="checkbox-row">
+          <input id="notifyAllowDemo" type="checkbox" />
+          <span>Cho phép gửi tin cả khi kéo thanh <strong>Mô phỏng (Demo)</strong> để test / bảo vệ đồ án</span>
+        </label>
+        <label class="checkbox-row">
+          <input id="notifyBrowserPush" type="checkbox" />
+          <span>Hiện thêm thông báo đẩy (Popup) trên trình duyệt / điện thoại</span>
+        </label>
+      </div>
+
+      <div class="notify-status-bar" id="notifyLastStatus">Chưa gửi tin cảnh báo nào trong phiên này.</div>
+
+      <div class="modal-footer">
+        <button class="btn btn-primary" id="btnNotifyTest" type="button">Gửi tin thử ngay</button>
+        <div class="modal-footer-right">
+          <button class="btn btn-ghost" id="btnNotifyCancel" type="button">Đóng</button>
+          <button class="btn btn-wifi" id="btnNotifySave" type="submit">Lưu cài đặt</button>
         </div>
       </div>
     </form>

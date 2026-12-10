@@ -5,13 +5,16 @@
 **Hệ thống Đo & Giám sát Chất lượng Không khí Trong nhà Thông minh**  
 *STM32F103C8T6 · ESP32 · Cloud MQTT · Web Serial · Electron Desktop*
 
+[![Live Web Dashboard](https://img.shields.io/badge/🌐_Open_Live_Web_Dashboard-10B981?style=for-the-badge)](https://phtun206.github.io/indoor-air-quality-monitoring-system/)
+
 [![MCU](https://img.shields.io/badge/MCU-STM32F103C8T6-03234B?style=flat-square&logo=stmicroelectronics&logoColor=white)](stm32_cubeide/)
 [![Gateway](https://img.shields.io/badge/IoT_Gateway-ESP32_WiFi%2FMQTT-E7352C?style=flat-square&logo=espressif&logoColor=white)](esp32_wifi_mqtt/)
 [![Protocol](https://img.shields.io/badge/Protocol-MQTT_over_WSS_%7C_Web_Serial-660066?style=flat-square&logo=eclipse-mosquitto&logoColor=white)](#communication-protocol)
+[![Alerts](https://img.shields.io/badge/Alerts-Zalo_Bot_%7C_Messenger_%7C_Telegram-0084FF?style=flat-square)](#4-real-time-zalo--messenger-alerts)
 [![Desktop](https://img.shields.io/badge/Desktop-Electron_Windows_App-47848F?style=flat-square&logo=electron&logoColor=white)](electron/)
 [![License](https://img.shields.io/badge/License-MIT-10B981?style=flat-square)](LICENSE)
 
-*An end-to-end Embedded & IoT **Indoor Air Quality Monitoring System** (UI codename: **AirGuard**) combining bare-metal/HAL C sensor acquisition on **STM32F103**, a non-blocking **ESP32** WiFi/MQTT gateway with local failsafe relay-buzzer alarm, and a real-time 4-quadrant **Web & Electron Desktop** monitoring dashboard.*
+*An end-to-end Embedded & IoT **Indoor Air Quality Monitoring System** (UI codename: **AirGuard**) combining bare-metal/HAL C sensor acquisition on **STM32F103**, a non-blocking **ESP32** WiFi/MQTT gateway with local failsafe relay-buzzer alarm, a publicly hosted HTTPS **Web & Electron Desktop** monitoring dashboard, and real-time **Zalo / Messenger** danger alerts.*
 
 </div>
 
@@ -113,6 +116,11 @@ flowchart LR
 - **Dual-transport telemetry:** Auto-connects over **Internet MQTT (`WSS`)** for remote WiFi/4G monitoring, while also supporting direct **USB Web Serial API** (`115200 bps`) and an interactive **Demo Mode** for hardware-free evaluation.
 - **4-Quadrant Live Visualization:** Dedicated Temperature, Humidity, CO₂, and Gas/VOC panels with state-reactive anime chibi mascots, multi-zone color gauges, real-time SVG sparklines, Min/Max telemetry tracking, customizable thresholds, Web Audio alerts, bidirectional relay control, and 1-click **CSV log export**.
 - **Desktop Packaging:** Packaged with **Electron** (`electron/main.js`) featuring an embedded `127.0.0.1:18080` local HTTP server and native Web Serial port selection IPC (`select-serial-port`).
+
+### 4. Real-Time Zalo & Messenger Alerts
+- **Public HTTPS Hosting (GitHub Pages):** Accessible globally from any smartphone or PC at **[`https://phtun206.github.io/indoor-air-quality-monitoring-system/`](https://phtun206.github.io/indoor-air-quality-monitoring-system/)** (zero localhost setup required).
+- **Multi-Channel Push Notifications:** Built-in **Zalo / Mess** alert modal supporting **Facebook Messenger (CallMeBot)**, **Zalo Bot Platform (`bot.zaloplatforms.com`)**, **Telegram Bot**, **Custom Webhooks (Make / n8n / Zapier / Discord)**, and **Browser Push Notifications**, complete with escalation triggers, anti-spam cooldowns, recovery alerts, and 1-click test dispatch.
+- **Optional 24/7 Headless ESP32 Push:** Optionally configure `CALLMEBOT_APIKEY` or `ZALO_BOT_TOKEN` + `ZALO_CHAT_ID` inside gitignored `esp32_wifi_mqtt/secrets.h` so the ESP32 itself sends Danger alerts over HTTPS even when no browser is open.
 
 ---
 
