@@ -283,16 +283,7 @@ def build_body() -> m3d.Manifold:
     # Trim any tiny rib protrusion outside outer shell
     body = (body ^ outer) - boss_holes
 
-    # 5. 4 Bottom Internal PCB Mounting Standoffs (7x9 cm perfboard -> 84x64 mm spacing)
-    for sx in (-1.0, 1.0):
-        for sy in (-1.0, 1.0):
-            px = PCB_CX + sx * (PCB_SX / 2.0)
-            py = sy * (PCB_SY / 2.0)
-            stand = m3d.Manifold.cylinder(PCB_STAND_H, 3.6, 3.4, 24).translate([px, py, FLOOR_T])
-            shole = m3d.Manifold.cylinder(PCB_STAND_H + 1.0, M3_PILOT_D / 2.0, M3_PILOT_D / 2.0, 20).translate(
-                [px, py, FLOOR_T + 0.5]
-            )
-            body = body + (stand - shole)
+    # Bottom floor kept completely flat (no fixed center PCB standoffs) for flexible board placement
 
     # 6. RIGHT WALL (+X): SFM-27 Buzzer Horizontal Side-Wall Cutout + 2x M3 Ear Screw Holes
     # Rotate cylinder from Z-axis to X-axis (rotate [0, 90, 0])

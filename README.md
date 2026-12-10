@@ -59,7 +59,7 @@
 </p>
 
 - **Watertight, Support-Free FDM Parametric CAD (`cad/`):** Engineered in Python (`manifold3d` + `trimesh`) as **2 separate printable parts** with exact `0.40 mm` flush slip-fit lid tolerance:
-  - **[`cad/airguard_ptit_body.stl`](cad/airguard_ptit_body.stl)** (`190 × 125 × 60 mm`): Rounded shell (`R = 8 mm`), recessed top lid step, 4 corner `M3` bosses, 4 internal `7×9 cm` perfboard standoffs, **side-wall SFM-27 buzzer cutout (`Ø 23.8 mm` + 2× `M3` ear holes at `30 mm` span)**, left-side `5V/USB-C` cable port (`16 × 10 mm`), and 9 rear ventilation slots.
+  - **[`cad/airguard_ptit_body.stl`](cad/airguard_ptit_body.stl)** (`190 × 125 × 60 mm`): Rounded shell (`R = 8 mm`), recessed top lid step, 4 corner `M3` lid bosses, flat spacious interior floor, **side-wall SFM-27 buzzer cutout (`Ø 23.8 mm` + 2× `M3` ear holes at `30 mm` span)**, left-side `5V/USB-C` cable port (`16 × 10 mm`), and 9 rear ventilation slots.
   - **[`cad/airguard_ptit_lid.stl`](cad/airguard_ptit_lid.stl)** (`186.2 × 121.2 × 3.5 mm`, flat-bottom face-up print): Embossed 3D **`PTIT`** branding (ideal for filament color swap at `z = 3.6 mm`), beveled **0.96" OLED** display window (`26.0 × 15.6 mm` + 4× `M2` holes), **MQ-135** guard collar (`Ø 20 mm`), **DHT11** collar (`13.4 × 16.4 mm`, isolated `112 mm` from MQ-135 heater), and **KCD1-11** power switch snap-in (`13.8 × 9.3 mm`).
   - **[`cad/airguard_ptit_assembly.stl`](cad/airguard_ptit_assembly.stl)**: Combined 3D assembly preview.
 
