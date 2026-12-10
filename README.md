@@ -58,10 +58,10 @@
   <img src="docs/images/enclosure-3d-preview.png" alt="AirGuard PTIT 3D Printable Enclosure 190x125x60mm" width="96%" />
 </p>
 
-- **Watertight, Support-Free FDM Parametric CAD (`cad/`):** Engineered in Python (`manifold3d` + `trimesh`) as **2 separate printable parts** with exact `0.40 mm` flush slip-fit lid tolerance:
-  - **[`cad/airguard_ptit_body.stl`](cad/airguard_ptit_body.stl)** (`190 × 125 × 60 mm`): Rounded shell (`R = 8 mm`), recessed top lid step, 4 corner `M3` lid bosses, flat spacious interior floor, **side-wall SFM-27 buzzer cutout (`Ø 23.8 mm` + 2× `M3` ear holes at `30 mm` span)**, left-side `5V/USB-C` cable port (`16 × 10 mm`), and 9 rear ventilation slots.
-  - **[`cad/airguard_ptit_lid.stl`](cad/airguard_ptit_lid.stl)** (`186.2 × 121.2 × 3.5 mm`, flat-bottom face-up print): Embossed 3D **`PTIT`** branding (ideal for filament color swap at `z = 3.6 mm`), beveled **0.96" OLED** display window (`26.0 × 15.6 mm` + 4× `M2` holes), **MQ-135** guard collar (`Ø 20 mm`), **DHT11** collar (`13.4 × 16.4 mm`, isolated `112 mm` from MQ-135 heater), and **KCD1-11** power switch snap-in (`13.8 × 9.3 mm`).
-  - **[`cad/airguard_ptit_assembly.stl`](cad/airguard_ptit_assembly.stl)**: Combined 3D assembly preview.
+- **Watertight, Support-Free FDM & SolidWorks CAD (`cad/`):** Engineered parametrically in both **STL** (3D-printing ready) and **Analytical B-Rep STEP AP214** (for **SolidWorks** / Fusion 360 / Inventor, exact `mm` units, zero mesh triangles) as **2 separate parts** with exact `0.40 mm` flush slip-fit lid tolerance:
+  - **Bottom Body (`190 × 125 × 60 mm`):** **[`airguard_ptit_body.stl`](cad/airguard_ptit_body.stl)** · **[`airguard_ptit_body.step`](cad/airguard_ptit_body.step)** — Rounded shell (`R = 8 mm`), recessed top lid step, 4 corner `M3` lid bosses, flat spacious interior floor, **side-wall SFM-27 buzzer cutout (`Ø 23.8 mm` + 2× `M3` ear holes at `30 mm` span)**, left-side `5V/USB-C` cable port (`16 × 10 mm`), and 9 rear ventilation slots.
+  - **Separate Top Lid (`186.2 × 121.2 × 3.5 mm`):** **[`airguard_ptit_lid.stl`](cad/airguard_ptit_lid.stl)** · **[`airguard_ptit_lid.step`](cad/airguard_ptit_lid.step)** — Flat-bottom face-up print, embossed 3D **`PTIT`** branding (ideal for filament color swap at `z = 3.6 mm`), beveled **0.96" OLED** display window (`26.0 × 15.6 mm` + 4× `M2` holes), **MQ-135** guard collar (`Ø 20 mm`), **DHT11** collar (`13.4 × 16.4 mm`, isolated `112 mm` from MQ-135 heater), and **KCD1-11** power switch snap-in (`13.8 × 9.3 mm`).
+  - **Full Assembly (`2` Solid Components):** **[`airguard_ptit_assembly.stl`](cad/airguard_ptit_assembly.stl)** · **[`airguard_ptit_assembly.step`](cad/airguard_ptit_assembly.step)** — Opens directly in SolidWorks as a 2-part assembly (`AirGuard_PTIT_Body` + `AirGuard_PTIT_Lid`).
 
 ---
 
@@ -206,11 +206,12 @@ indoor-air-quality-monitoring-system/
 │   └── preload.js
 ├── assets/                         # Custom chibi mascot sprites & app icons
 ├── vendor/                         # Bundled MQTT.js client for offline/local use
-├── cad/                            # 3D-printable PTIT enclosure (190x125x60mm, support-free STL)
-│   ├── airguard_ptit_body.stl      # Bottom body with side SFM-27 buzzer mount & vents
-│   ├── airguard_ptit_lid.stl       # Separate top lid with raised PTIT logo & sensor bezels
-│   ├── airguard_ptit_assembly.stl  # Full assembled 3D preview
-│   └── generate_enclosure.py       # Parametric CAD source (manifold3d + trimesh)
+├── cad/                            # 3D-printable PTIT enclosure (190x125x60mm, STL + SolidWorks STEP)
+│   ├── airguard_ptit_body.stl/.step     # Bottom body with side SFM-27 buzzer mount & vents
+│   ├── airguard_ptit_lid.stl/.step      # Separate top lid with raised PTIT logo & sensor bezels
+│   ├── airguard_ptit_assembly.stl/.step # Full 2-part assembly (STL preview + SolidWorks STEP)
+│   ├── generate_enclosure.py            # Parametric STL source (manifold3d + trimesh)
+│   └── generate_solidworks_step.py      # Parametric B-Rep STEP AP214 source (CadQuery/OpenCascade)
 ├── docs/
 │   ├── images/                     # Dashboard UI screenshots & hardware prototype photo
 │   └── media/hardware-demo.mp4     # Live hardware gas-alarm test video (OLED + buzzer)
