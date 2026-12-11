@@ -95,6 +95,9 @@
 
   // DOM helpers
   const $ = (id) => document.getElementById(id);
+  const METRIC_KEYS = ['temp', 'hum', 'co2', 'gas'];
+  const prefersReducedMotion = () =>
+    window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const ui = {
     connectionPill: $('connectionPill'),
@@ -190,6 +193,116 @@
     simLblGas: $('simLblGas'),
     toast: $('toast'),
   };
+
+  // Pre-cached DOM nodes per metric card (avoids repeated DOM queries per packet)
+  const metricDom = Object.fromEntries(
+    METRIC_KEYS.map((k) => {
+      const svg = $(`spark-${k}`);
+      return [
+        k,
+        {
+          card: $(`card-${k}`),
+          val: $(`val-${k}`),
+          badgeText: $(`badge-${k}`).querySelector('.badge-text'),
+          advice: $(`advice-${k}`),
+          speech: $(`speech-${k}`),
+          thumb: $(`thumb-${k}`),
+          min: $(`min-${k}`),
+          max: $(`max-${k}`),
+          sparkLine: svg.querySelector('.spark-line'),
+          sparkArea: svg.querySelector('.spark-area'),
+          sparkDot: svg.querySelector('.spark-dot'),
+          lastBadge: '',
+          lastSpeech: '',
+        },
+      ];
+    }),
+  );
+
+  // Shared 60 FPS requestAnimationFrame number tween state
+  const numTweens = {};
+  const displayedVals = { temp: null, hum: null, co2: null, gas: null };
+  let numTweenRaf = 0;
+
+  function triggerAnimClass(el, cls, ms) {
+    if (!el || prefersReducedMotion()) return;
+    el.classList.remove(cls);
+    clearTimeout(el._animTimer);
+    requestAnimationFrame(() => {
+      el.classList.add(cls);
+      el._animTimer = setTimeout(() => el.classList.remove(cls), ms);
+    });
+  }
+
+  function stepNumberTweens(now) {
+    let anyActive = false;
+    for (const key of METRIC_KEYS) {
+      const tw = numTweens[key];
+      if (!tw) continue;
+      const t = Math.min(1, (now - tw.start) / tw.dur);
+      const eased = 1 - Math.pow(1 - t, 3); // easeOutCubic
+      const cur = tw.from + (tw.to - tw.from) * eased;
+      displayedVals[key] = cur;
+      metricDom[key].val.textContent = formatMetric(key, cur);
+      if (t >= 1) {
+        displayedVals[key] = tw.to;
+        metricDom[key].val.textContent = formatMetric(key, tw.to);
+        delete numTweens[key];
+      } else {
+        anyActive = true;
+      }
+    }
+    numTweenRaf = anyActive ? requestAnimationFrame(stepNumberTweens) : 0;
+  }
+
+  function setMetricDisplayValue(key, val, instant = false) {
+    const dom = metricDom[key];
+    if (val === null || Number.isNaN(val)) {
+      delete numTweens[key];
+      displayedVals[key] = null;
+      dom.val.textContent = '--';
+      return;
+    }
+    const prev = displayedVals[key];
+    if (instant || prev === null || prefersReducedMotion() || Math.abs(val - prev) < 0.05) {
+      delete numTweens[key];
+      displayedVals[key] = val;
+      dom.val.textContent = formatMetric(key, val);
+      return;
+    }
+    numTweens[key] = { from: prev, to: val, start: performance.now(), dur: 380 };
+    if (!numTweenRaf) numTweenRaf = requestAnimationFrame(stepNumberTweens);
+  }
+
+  // Smooth enter/exit modal helper (supports .is-closing fade/scale out)
+  function setModalVisible(modalEl, backdropEl, open) {
+    clearTimeout(modalEl._closeTimer);
+    if (open) {
+      modalEl.classList.remove('is-closing');
+      backdropEl.classList.remove('is-closing');
+      backdropEl.hidden = false;
+      modalEl.hidden = false;
+      return;
+    }
+    if (modalEl.hidden) return;
+    if (prefersReducedMotion()) {
+      modalEl.hidden = true;
+      backdropEl.hidden = true;
+      return;
+    }
+    modalEl.classList.add('is-closing');
+    backdropEl.classList.add('is-closing');
+    modalEl._closeTimer = setTimeout(() => {
+      modalEl.hidden = true;
+      backdropEl.hidden = true;
+      modalEl.classList.remove('is-closing');
+      backdropEl.classList.remove('is-closing');
+    }, 185);
+  }
+
+  function syncOverallBodyState() {
+    document.body.setAttribute('data-overall', computeOverallLevel());
+  }
 
   function loadMqttConfig() {
     try {
@@ -493,67 +606,119 @@
   }
 
   function updateSparkline(key) {
-    const svg = $(`spark-${key}`);
+    const dom = metricDom[key];
     const pts = state.history[key];
-    const lineEl = svg.querySelector('.spark-line');
-    const areaEl = svg.querySelector('.spark-area');
     if (!pts || pts.length < 2) {
-      lineEl.setAttribute('d', '');
-      areaEl.setAttribute('d', '');
+      dom.sparkLine.setAttribute('d', '');
+      dom.sparkArea.setAttribute('d', '');
+      if (dom.sparkDot) dom.sparkDot.setAttribute('d', '');
       return;
     }
 
     const W = 240;
     const H = 44;
-    const padY = 5;
-    let minV = Math.min(...pts);
-    let maxV = Math.max(...pts);
+    const padX = 6;
+    const padY = 6;
+    let minV = pts[0];
+    let maxV = pts[0];
+    for (let i = 1; i < pts.length; i++) {
+      if (pts[i] < minV) minV = pts[i];
+      if (pts[i] > maxV) maxV = pts[i];
+    }
     if (maxV - minV < 1) {
       minV -= 1;
       maxV += 1;
     }
 
-    const coords = pts.map((v, idx) => {
-      const x = (idx / (pts.length - 1)) * W;
-      const y = H - padY - ((v - minV) / (maxV - minV)) * (H - padY * 2);
-      return [x, y];
-    });
+    const spanX = W - padX * 2;
+    const spanY = H - padY * 2;
+    const invRange = 1 / (maxV - minV);
+    const coords = pts.map((v, idx) => [
+      padX + (idx / (pts.length - 1)) * spanX,
+      H - padY - (v - minV) * invRange * spanY,
+    ]);
 
-    const lineD = coords.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
-    const areaD = `${lineD} L${W},${H} L0,${H} Z`;
-    lineEl.setAttribute('d', lineD);
-    areaEl.setAttribute('d', areaD);
+    // Smooth clamped Catmull-Rom cubic Bezier curve (zero overshoot, silky line)
+    let lineD = `M${coords[0][0].toFixed(1)},${coords[0][1].toFixed(1)}`;
+    const clampY = (y) => Math.max(padY, Math.min(H - padY, y));
+    for (let i = 0; i < coords.length - 1; i++) {
+      const p0 = coords[Math.max(0, i - 1)];
+      const p1 = coords[i];
+      const p2 = coords[i + 1];
+      const p3 = coords[Math.min(coords.length - 1, i + 2)];
+      const cp1x = p1[0] + (p2[0] - p0[0]) / 6;
+      const cp1y = clampY(p1[1] + (p2[1] - p0[1]) / 6);
+      const cp2x = p2[0] - (p3[0] - p1[0]) / 6;
+      const cp2y = clampY(p2[1] - (p3[1] - p1[1]) / 6);
+      lineD += ` C${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+    }
+
+    const first = coords[0];
+    const last = coords[coords.length - 1];
+    const areaD = `${lineD} L${last[0].toFixed(1)},${H} L${first[0].toFixed(1)},${H} Z`;
+    dom.sparkLine.setAttribute('d', lineD);
+    dom.sparkArea.setAttribute('d', areaD);
+    if (dom.sparkDot) {
+      dom.sparkDot.setAttribute('d', `M${last[0].toFixed(1)},${last[1].toFixed(1)} l0.01,0`);
+    }
   }
 
-  function renderMetric(key, val) {
-    const card = $(`card-${key}`);
+  function renderMetric(key, val, opts = {}) {
+    const { recordHistory = true, instant = false } = opts;
+    const dom = metricDom[key];
     const evalRes = evaluateMetric(key, val);
     const prevLevel = state.levels[key];
+    const prevVal = displayedVals[key];
     state.levels[key] = evalRes.level;
 
-    card.setAttribute('data-level', evalRes.level);
-    $(`val-${key}`).textContent = formatMetric(key, val);
-    $(`badge-${key}`).querySelector('.badge-text').textContent = evalRes.badge;
-    $(`advice-${key}`).textContent = evalRes.advice;
-    $(`speech-${key}`).textContent = evalRes.speech;
+    if (dom.card.getAttribute('data-level') !== evalRes.level) {
+      dom.card.setAttribute('data-level', evalRes.level);
+    }
 
-    // Position meter thumb
+    setMetricDisplayValue(key, val, instant);
+    if (!instant && val !== null && prevVal !== null && Math.abs(val - prevVal) >= 0.4) {
+      triggerAnimClass(dom.val, 'bump', 520);
+    }
+
+    if (dom.lastBadge !== evalRes.badge) {
+      dom.lastBadge = evalRes.badge;
+      dom.badgeText.textContent = evalRes.badge;
+      triggerAnimClass(dom.badgeText, 'swap', 400);
+    }
+
+    if (dom.advice.textContent !== evalRes.advice) {
+      dom.advice.textContent = evalRes.advice;
+    }
+
+    if (dom.lastSpeech !== evalRes.speech) {
+      dom.lastSpeech = evalRes.speech;
+      dom.speech.textContent = evalRes.speech;
+      triggerAnimClass(dom.speech, 'pop', 440);
+    }
+
+    // GPU-only transform positioning on full-width meter rail (zero layout reflow)
     const t = thresholds[key];
     const thumbPct = val === null ? 0 : pct(val, t.min, t.max);
-    $(`thumb-${key}`).style.left = `${thumbPct.toFixed(1)}%`;
+    dom.thumb.style.transform = `translateX(${thumbPct.toFixed(2)}%)`;
 
     // Min / Max & sparkline
     if (val !== null && !Number.isNaN(val)) {
       const st = state.stats[key];
-      if (val < st.min) st.min = val;
-      if (val > st.max) st.max = val;
-      $(`min-${key}`).textContent = formatMetric(key, st.min);
-      $(`max-${key}`).textContent = formatMetric(key, st.max);
+      if (val < st.min) {
+        st.min = val;
+        dom.min.textContent = formatMetric(key, st.min);
+      }
+      if (val > st.max) {
+        st.max = val;
+        dom.max.textContent = formatMetric(key, st.max);
+      }
 
-      const arr = state.history[key];
-      arr.push(val);
-      if (arr.length > MAX_HISTORY) arr.shift();
-      updateSparkline(key);
+      if (recordHistory) {
+        const arr = state.history[key];
+        arr.push(val);
+        if (arr.length > MAX_HISTORY) arr.shift();
+        updateSparkline(key);
+      }
     }
 
     // Trigger danger audio chime on transition or ongoing danger (throttled)
@@ -562,28 +727,29 @@
     }
   }
 
-  function applyReading(data, sourceLabel = 'ESP32') {
+  function applyReading(data, sourceLabel = 'ESP32', opts = {}) {
+    const { recordHistory = true, instant = false } = opts;
     let updated = false;
     const now = new Date();
 
     if (data.temp !== undefined && !Number.isNaN(Number(data.temp))) {
       state.temp = Number(data.temp);
-      renderMetric('temp', state.temp);
+      renderMetric('temp', state.temp, { recordHistory, instant });
       updated = true;
     }
     if (data.hum !== undefined && !Number.isNaN(Number(data.hum))) {
       state.hum = Number(data.hum);
-      renderMetric('hum', state.hum);
+      renderMetric('hum', state.hum, { recordHistory, instant });
       updated = true;
     }
     if (data.co2 !== undefined && !Number.isNaN(Number(data.co2))) {
       state.co2 = Number(data.co2);
-      renderMetric('co2', state.co2);
+      renderMetric('co2', state.co2, { recordHistory, instant });
       updated = true;
     }
     if (data.gas !== undefined && !Number.isNaN(Number(data.gas))) {
       state.gas = Number(data.gas);
-      renderMetric('gas', state.gas);
+      renderMetric('gas', state.gas, { recordHistory, instant });
       updated = true;
     }
     if (data.relay !== undefined) {
@@ -591,18 +757,21 @@
     }
 
     if (updated) {
+      syncOverallBodyState();
       lastPacketTimeMs = Date.now();
       lastPacketSource = sourceLabel;
       ui.lastUpdateText.textContent = `Trực tiếp từ ${sourceLabel} · lúc ${now.toLocaleTimeString('vi-VN')}`;
-      state.csvRows.push({
-        time: now.toLocaleTimeString('vi-VN'),
-        temp: state.temp ?? '',
-        hum: state.hum ?? '',
-        co2: state.co2 ?? '',
-        gas: state.gas ?? '',
-        relay: state.relay,
-      });
-      if (state.csvRows.length > MAX_CSV_ROWS) state.csvRows.shift();
+      if (recordHistory) {
+        state.csvRows.push({
+          time: now.toLocaleTimeString('vi-VN'),
+          temp: state.temp ?? '',
+          hum: state.hum ?? '',
+          co2: state.co2 ?? '',
+          gas: state.gas ?? '',
+          relay: state.relay,
+        });
+        if (state.csvRows.length > MAX_CSV_ROWS) state.csvRows.shift();
+      }
       checkAndTriggerAlerts(sourceLabel);
     }
   }
@@ -781,9 +950,8 @@
      Internet Remote MQTT over WebSocket (WiFi / 4G anywhere)
      ------------------------------------------------------------------------ */
   function setMqttModalOpen(open) {
-    ui.mqttModal.hidden = !open;
-    ui.mqttModalBackdrop.hidden = !open;
     if (open) syncMqttFormFromConfig();
+    setModalVisible(ui.mqttModal, ui.mqttModalBackdrop, open);
   }
 
   function syncMqttFormFromConfig() {
@@ -1025,15 +1193,18 @@
     refreshConnectionBadge();
   }
 
+  let sliderRaf = 0;
+  let lastSliderHistoryMs = 0;
+
   function setDemoSliders(t, h, c, g) {
     ui.simTemp.value = t;
     ui.simHum.value = h;
     ui.simCo2.value = c;
     ui.simGas.value = g;
-    syncDemoFromSliders();
+    syncDemoFromSliders(false);
   }
 
-  function syncDemoFromSliders() {
+  function syncDemoFromSliders(fromManualDrag = false) {
     const t = Number(ui.simTemp.value);
     const h = Number(ui.simHum.value);
     const c = Number(ui.simCo2.value);
@@ -1044,7 +1215,14 @@
     ui.simLblCo2.textContent = `${Math.round(c)} ppm`;
     ui.simLblGas.textContent = `${Math.round(g)} ppm`;
 
-    applyReading({ temp: t, hum: h, co2: c, gas: g, relay: state.relay }, 'Mô phỏng');
+    const now = performance.now();
+    const recordHistory = !fromManualDrag || (now - lastSliderHistoryMs >= 110);
+    if (recordHistory) lastSliderHistoryMs = now;
+    applyReading(
+      { temp: t, hum: h, co2: c, gas: g, relay: state.relay },
+      'Mô phỏng',
+      { recordHistory, instant: fromManualDrag },
+    );
   }
 
   function runDemoTick() {
@@ -1106,7 +1284,9 @@
     while (ui.serialLog.childElementCount > 180) {
       ui.serialLog.removeChild(ui.serialLog.firstElementChild);
     }
-    ui.serialLog.scrollTop = ui.serialLog.scrollHeight;
+    if (ui.drawer.classList.contains('open')) {
+      ui.serialLog.scrollTop = ui.serialLog.scrollHeight;
+    }
   }
 
   let toastTimer = null;
@@ -1140,9 +1320,26 @@
      Drawer & Event Bindings
      ------------------------------------------------------------------------ */
   function setDrawerOpen(open) {
+    clearTimeout(ui.drawerBackdrop._closeTimer);
     ui.drawer.classList.toggle('open', open);
     ui.drawer.setAttribute('aria-hidden', String(!open));
-    ui.drawerBackdrop.hidden = !open;
+    if (open) {
+      ui.drawerBackdrop.classList.remove('is-closing');
+      ui.drawerBackdrop.hidden = false;
+      requestAnimationFrame(() => {
+        ui.serialLog.scrollTop = ui.serialLog.scrollHeight;
+      });
+    } else if (!ui.drawerBackdrop.hidden) {
+      if (prefersReducedMotion()) {
+        ui.drawerBackdrop.hidden = true;
+      } else {
+        ui.drawerBackdrop.classList.add('is-closing');
+        ui.drawerBackdrop._closeTimer = setTimeout(() => {
+          ui.drawerBackdrop.hidden = true;
+          ui.drawerBackdrop.classList.remove('is-closing');
+        }, 200);
+      }
+    }
   }
 
   function bindEvents() {
@@ -1236,12 +1433,17 @@
       });
     });
 
-    // Sliders
+    // Sliders (coalesced to 60 FPS via requestAnimationFrame)
     [ui.simTemp, ui.simHum, ui.simCo2, ui.simGas].forEach((el) => {
       el.addEventListener('input', () => {
         demoAuto = false;
         ui.btnDemoAuto.classList.remove('active');
-        syncDemoFromSliders();
+        if (!sliderRaf) {
+          sliderRaf = requestAnimationFrame(() => {
+            sliderRaf = 0;
+            syncDemoFromSliders(true);
+          });
+        }
       });
     });
 
@@ -1313,9 +1515,10 @@
 
       saveThresholdsToStorage();
       renderMeterZones();
-      ['temp', 'hum', 'co2', 'gas'].forEach((k) => {
-        if (state[k] !== null) renderMetric(k, state[k]);
+      METRIC_KEYS.forEach((k) => {
+        if (state[k] !== null) renderMetric(k, state[k], { recordHistory: false, instant: true });
       });
+      syncOverallBodyState();
       showToast('Đã lưu ngưỡng cảnh báo mới!');
     });
 
@@ -1324,10 +1527,26 @@
       saveThresholdsToStorage();
       populateThresholdInputs();
       renderMeterZones();
-      ['temp', 'hum', 'co2', 'gas'].forEach((k) => {
-        if (state[k] !== null) renderMetric(k, state[k]);
+      METRIC_KEYS.forEach((k) => {
+        if (state[k] !== null) renderMetric(k, state[k], { recordHistory: false, instant: true });
       });
+      syncOverallBodyState();
       showToast('Đã khôi phục ngưỡng mặc định.');
+    });
+
+    // Global Escape key closes active modal or drawer smoothly
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (!ui.comModal.hidden) {
+        setComModalOpen(false);
+        window.airguardDesktop?.selectSerialPort('');
+      } else if (!ui.notifyModal.hidden) {
+        setNotifyModalOpen(false);
+      } else if (!ui.mqttModal.hidden) {
+        setMqttModalOpen(false);
+      } else if (ui.drawer.classList.contains('open')) {
+        setDrawerOpen(false);
+      }
     });
 
     // Cute interactive bounce when clicking any chibi mascot
@@ -1453,8 +1672,7 @@
 
   function setNotifyModalOpen(open) {
     if (open) syncNotifyFormFromConfig();
-    ui.notifyModal.hidden = !open;
-    ui.notifyModalBackdrop.hidden = !open;
+    setModalVisible(ui.notifyModal, ui.notifyModalBackdrop, open);
   }
 
   function levelToVi(lvl) {
@@ -1726,8 +1944,7 @@
      Desktop Electron COM Port Picker Modal
      ------------------------------------------------------------------------ */
   function setComModalOpen(open) {
-    ui.comModal.hidden = !open;
-    ui.comModalBackdrop.hidden = !open;
+    setModalVisible(ui.comModal, ui.comModalBackdrop, open);
   }
 
   function renderComPortList(ports) {
